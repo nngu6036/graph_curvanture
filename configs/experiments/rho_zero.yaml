@@ -1,0 +1,6 @@
+extends: ../datasets/community_small.yaml
+training:
+  teacher_start: 0.0
+  teacher_end: 0.0
+experiment:
+  name: rho_zero

@@ -1,0 +1,30 @@
+extends: base.yaml
+dataset:
+  name: toy
+  path: data/af4/toy.npz
+  kind: toy
+  count: 12
+  min_nodes: 8
+  max_nodes: 10
+  seed: 7
+model:
+  hidden: 16
+  layers: 1
+source:
+  iterations: 2
+  batch_size: 2
+  proposal_attempts: 64
+alignment:
+  max_iterations: 5
+  refinement_steps: 1
+  restarts: 0
+training:
+  epochs: 2
+  seed: 7
+  device: cpu
+generation:
+  count: 6
+  seed: 7
+  steps: 4
+experiment:
+  name: smoke

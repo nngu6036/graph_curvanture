@@ -1,0 +1,7 @@
+extends: ../datasets/community_small.yaml
+# True profiles are used for training only; generation uses predictions.
+training:
+  teacher_start: 1.0
+  teacher_end: 1.0
+experiment:
+  name: rho_one

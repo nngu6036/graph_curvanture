@@ -1,0 +1,14 @@
+extends: ../base.yaml
+# Fixed even n avoids invalid odd n*d for the degree-three control.
+dataset:
+  name: regular
+  path: data/af4/regular.npz
+  kind: regular
+  count: 200
+  min_nodes: 16
+  max_nodes: 16
+  degree: 3
+training:
+  epochs: 200
+experiment:
+  name: regular_af4

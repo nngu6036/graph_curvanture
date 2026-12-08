@@ -1,0 +1,13 @@
+extends: ../base.yaml
+dataset:
+  name: ego_small
+  input: data/processed/ego_small.npz
+  path: data/af4/ego_small.npz
+  kind: benchmark
+  count: 200
+  min_nodes: 4
+  max_nodes: 18
+training:
+  epochs: 200
+experiment:
+  name: ego_small_af4

@@ -1,0 +1,6 @@
+extends: ../datasets/community_small.yaml
+source:
+  kind: af4
+  batch_size: 1
+experiment:
+  name: af4_single

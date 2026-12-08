@@ -1,0 +1,46 @@
+# Runnable starter choices; numerical hyperparameters are not fixed by the proposal.
+dataset:
+  name: toy
+  path: data/af4/toy.npz
+  kind: toy
+  count: 100
+  min_nodes: 12
+  max_nodes: 20
+  seed: 42
+  split_seed: 1234
+model:
+  hidden: 64
+  layers: 3
+source:
+  kind: af4
+  iterations: 20
+  batch_size: 8
+  temperature: 0.1
+  epsilon: 1.0e-8
+  proposal_attempts: 256
+  connected: true
+alignment:
+  kind: degree_gw_refine
+  max_iterations: 20
+  tolerance: 1.0e-8
+  refinement_steps: 2
+  alpha: 1.0
+  beta: 1.0
+  restarts: 1
+training:
+  epochs: 100
+  learning_rate: 0.001
+  lambda_curvature: 0.01
+  teacher_start: 1.0
+  teacher_end: 0.0
+  seed: 7
+  device: auto
+  validation_times: 3
+generation:
+  count: 100
+  seed: 7
+  steps: 100
+  method: euler
+  threshold: 0.5
+experiment:
+  name: af4_flow

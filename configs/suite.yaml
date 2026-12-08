@@ -1,0 +1,19 @@
+# Paths are relative to the repository root, not this YAML file.
+# gw_af4_refine is identical to af4_batch and is deliberately omitted.
+configs:
+  - configs/experiments/hh.yaml
+  - configs/experiments/random_switch.yaml
+  - configs/experiments/af4_single.yaml
+  - configs/experiments/af4_batch.yaml
+  - configs/experiments/degree_random.yaml
+  - configs/experiments/degree_gw.yaml
+  - configs/experiments/conventional.yaml
+  - configs/experiments/rho_zero.yaml
+  - configs/experiments/rho_one.yaml
+  - configs/datasets/ego_small.yaml
+  - configs/datasets/sbm.yaml
+  - configs/datasets/regular.yaml
+seeds: [7, 17, 27]
+# Budget sweeps should report K, B, valid scored candidates and runtime.
+# Fixed K with varying B does not match scoring budgets. Compare matched K*B
+# and matched runtime separately; rejections/zero-error stopping change actual costs.

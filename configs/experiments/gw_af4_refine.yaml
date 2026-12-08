@@ -1,0 +1,6 @@
+extends: ../datasets/community_small.yaml
+# Explicit alignment alias of af4_batch; omitted from suite to avoid duplicates.
+alignment:
+  kind: degree_gw_refine
+experiment:
+  name: gw_af4_refine

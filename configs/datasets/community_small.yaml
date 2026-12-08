@@ -1,0 +1,14 @@
+extends: ../base.yaml
+# Import numeric benchmark data first; AF4 is computed afresh on preparation.
+dataset:
+  name: community_small
+  input: data/processed/community_small.npz
+  path: data/af4/community_small.npz
+  kind: benchmark
+  count: 100
+  min_nodes: 12
+  max_nodes: 20
+training:
+  epochs: 200
+experiment:
+  name: community_small_af4

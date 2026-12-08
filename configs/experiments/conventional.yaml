@@ -1,0 +1,10 @@
+extends: ../datasets/community_small.yaml
+# Conventional Bernoulli(.5) source imposes no degree/connectivity constraint.
+source:
+  kind: bernoulli
+  density: 0.5
+  connected: false
+alignment:
+  kind: identity
+experiment:
+  name: conventional

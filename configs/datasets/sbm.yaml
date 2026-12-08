@@ -1,0 +1,15 @@
+extends: ../base.yaml
+# Synthetic connected two-block SBM control, sampled with rejection.
+dataset:
+  name: sbm
+  path: data/af4/sbm.npz
+  kind: sbm
+  count: 200
+  min_nodes: 16
+  max_nodes: 24
+  p_in: 0.5
+  p_out: 0.1
+training:
+  epochs: 200
+experiment:
+  name: sbm_af4
