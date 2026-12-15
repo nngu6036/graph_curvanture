@@ -1,5 +1,20 @@
 # Experiment commands
 
+## Direct model entrypoint
+
+Run the model stages from the project root with a Python script:
+
+```bash
+python scripts/run_af4_flow.py --help
+python scripts/run_af4_flow.py prepare --config configs/datasets/community_small.yaml
+python scripts/run_af4_flow.py train --config configs/experiments/af4_batch.yaml --run-dir outputs/af4/community_small_seed7
+```
+
+The same script provides `generate`, `evaluate`, `diagnose` and `smoke` stages.
+It loads the local `src/` package automatically and shares argument parsing with
+the package CLI. Use `.venv/bin/python` in place of `python` when following the
+Linux setup in the main README. Existing outputs are protected against overwriting.
+
 The suite lists explicit configurations and independent training seeds. All
 relative paths resolve against the repository root. A default invocation only
 prints a plan and creates no run directories:
@@ -57,10 +72,10 @@ and Bernoulli ignore switch budgets, and random-switch selects one legal
 candidate per iteration. Use a custom suite to sweep AF4 controls alone.
 
 For ODE convergence comparisons, reuse a trained checkpoint through
-`python -m af4_flow generate` with equal generation seeds and different step
+`python scripts/run_af4_flow.py generate` with equal generation seeds and different step
 counts. Use validation results to choose settings. Reserve `--split test` for
 the final fixed comparison. Existing samples can be scored with
-`python -m af4_flow evaluate`, avoiding retraining selected models for a test
+`python scripts/run_af4_flow.py evaluate`, avoiding retraining selected models for a test
 score. Both scripts accept `--split val` (default) or `--split test`.
 
 The summarizer exports `runs.csv` and `aggregate.csv` into
@@ -83,8 +98,8 @@ inputs, not recovered original prepared bytes or verified canonical benchmarks:
 
 ```powershell
 python scripts/rebuild_inputs.py --remove-citeseer-self-loops
-python -m af4_flow prepare --config configs/datasets/community_small.yaml
-python -m af4_flow prepare --config configs/datasets/ego_small.yaml
+python scripts/run_af4_flow.py prepare --config configs/datasets/community_small.yaml
+python scripts/run_af4_flow.py prepare --config configs/datasets/ego_small.yaml
 ```
 
 The local Citeseer path defaults to `../GDSS/dataset/ind.citeseer.graph`, relative
