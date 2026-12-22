@@ -1,0 +1,13 @@
+extends: ../base.yaml
+dataset:
+  name: qm9
+  kind: categorical_molecules
+  input: data/raw/gdss/qm9.csv
+  path: data/af4/categorical/qm9.npz
+  count: 133882
+  min_nodes: 2
+  max_nodes: 9
+  split_seed: 42
+  validation_count: 1000
+experiment:
+  name: qm9

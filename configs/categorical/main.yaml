@@ -1,0 +1,24 @@
+# Seven datasets × six variants = 42 distinct fits per seed; selection is required.
+kind: categorical_suite
+purpose: main
+required_pilot: configs/categorical/pilot.yaml
+datasets:
+  - configs/categorical/datasets/sbm_50.yaml
+  - configs/categorical/datasets/sbm_100.yaml
+  - configs/categorical/datasets/sbm_150.yaml
+  - configs/categorical/datasets/sbm_250.yaml
+  - configs/categorical/datasets/peptides.yaml
+  - configs/categorical/datasets/qm9.yaml
+  - configs/categorical/datasets/zinc.yaml
+variants: [A1, A2, B1, B2, C1, C2]
+flow: selected
+seeds: [7, 17, 27]
+overrides:
+  categorical:
+    profile_epochs: 10
+  training:
+    epochs: 100
+    batch_size: 8
+  generation:
+    count: 100
+    steps: 32

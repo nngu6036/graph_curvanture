@@ -40,8 +40,14 @@ def split_indices(count: int, seed: int) -> dict[str, np.ndarray]:
     return {"train": order[:n_train], "val": order[n_train:n_train+n_val], "test": order[n_train+n_val:]}
 
 
-def save_dataset(path: Path, graphs: list[np.ndarray], splits: dict, metadata: dict) -> None:
+def save_dataset(path: Path, graphs: list[np.ndarray], splits: dict, metadata: dict, *,
+                 source_rows: np.ndarray | None = None) -> None:
     check_splits(splits, len(graphs))
+    fields = {f"{k}_indices": v for k, v in splits.items()}
+    if source_rows is not None:
+        if source_rows.shape != (len(graphs),) or source_rows.dtype.kind not in "iu":
+            raise ValueError("Expected one integer source row per graph")
+        fields["source_rows"] = source_rows
     graphs = [validate_adjacency(a, connected=True) for a in graphs]
     profiles = [af4_profile(a) for a in graphs]
     n_max, m_max = max(map(len, graphs)), max(map(len, profiles))
@@ -56,8 +62,7 @@ def save_dataset(path: Path, graphs: list[np.ndarray], splits: dict, metadata: d
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, adjacency=adj, num_nodes=[len(a) for a in graphs],
                         profiles=curv, num_edges=[len(c) for c in profiles],
-                        graph_ids=graph_ids, metadata=json.dumps(metadata),
-                        **{f"{k}_indices": v for k, v in splits.items()})
+                        graph_ids=graph_ids, metadata=json.dumps(metadata), **fields)
 
 
 def load_dataset(path: str | Path) -> GraphDataset:
@@ -76,17 +81,31 @@ def load_dataset(path: str | Path) -> GraphDataset:
     return GraphDataset(graphs, profiles, splits, metadata)
 
 
-def prepare_dataset(config: dict, *, input_path: str | None = None, overwrite: bool = False) -> Path:
+def prepare_dataset(config: dict, *, input_path: str | None = None, overwrite: bool = False,
+                    download: bool = False) -> Path:
+    if "categorical" in config:
+        from .categorical_data import prepare_dataset as prepare_categorical
+        return prepare_categorical(config, input_path=input_path, overwrite=overwrite, download=download)
     cfg = config["dataset"]
     dest = Path(cfg["path"])
     if dest.exists() and not overwrite:
         raise FileExistsError(f"Refusing to replace {dest}; use --overwrite explicitly")
     source = input_path or cfg.get("input")
+    kind = cfg.get("kind")
     splits = None
     preserved_input_splits = False
     meta = {"name": cfg["name"], "split_seed": cfg.get("split_seed", 1234),
             "preprocessing": "strict simple connected binary graphs; no silent repair/filtering",
             "af4": "4-du-dv+3*triangles+2*all_four_cycles; sorted exact per-edge vector"}
+    if kind == "gdss_molecules":
+        from .molecules import read_molecules
+
+        graphs, splits, rows, provenance = read_molecules(cfg, Path(source), download=download)
+        meta.update(provenance)
+        save_dataset(dest, graphs, splits, meta, source_rows=rows)
+        return dest
+    if download:
+        raise ValueError("--download requires a QM9 or ZINC250k dataset config")
     if source:
         path = Path(source)
         if path.suffix == ".npz":
@@ -107,7 +126,6 @@ def prepare_dataset(config: dict, *, input_path: str | None = None, overwrite: b
             raise ValueError("Use numeric .npz or a JSON list of adjacency matrices")
         meta.update(source=str(path.resolve()), input_sha256=file_hash(path))
     else:
-        kind = cfg.get("kind")
         if kind not in {"toy", "sbm", "regular"}:
             raise FileNotFoundError("Benchmark input is required; set dataset.input or --input")
         rng = np.random.default_rng(cfg.get("seed", 42))

@@ -15,18 +15,21 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser("prepare", help="compute exact AF4 and freeze splits")
     prepare.add_argument("--config", required=True)
-    prepare.add_argument("--input")
+    prepare.add_argument("--input", help="override the input path, e.g. a local GDSS CSV with its index JSON beside it")
+    prepare.add_argument("--download", action="store_true",
+                         help="fetch missing, checksum-verified GDSS files for QM9 or ZINC250k")
     prepare.add_argument("--overwrite", action="store_true")
     training = commands.add_parser("train", help="train profile predictor and conditional flow")
     training.add_argument("--config", required=True)
     training.add_argument("--run-dir", required=True)
+    training.add_argument("--resume", action="store_true", help="resume interrupted categorical training")
     sampling = commands.add_parser("generate", help="sample without loading any target graph")
     sampling.add_argument("--checkpoint", required=True)
     sampling.add_argument("--output-dir", required=True)
     sampling.add_argument("--count", type=int)
     sampling.add_argument("--seed", type=int)
     sampling.add_argument("--steps", type=int)
-    sampling.add_argument("--method", choices=["euler", "heun"])
+    sampling.add_argument("--method", choices=["euler", "heun", "categorical"])
     sampling.add_argument("--device", default="auto")
     scoring = commands.add_parser("evaluate", help="score generated and source-only graphs")
     scoring.add_argument("--dataset", required=True)
@@ -41,11 +44,18 @@ def main(argv: list[str] | None = None) -> None:
     smoke = commands.add_parser("smoke", help="small CPU pipeline check; no benchmark claims")
     smoke.add_argument("--config", default="configs/smoke.yaml")
     smoke.add_argument("--run-dir", default=None)
+    profile = commands.add_parser("profile", help="measure categorical costs without launching a suite")
+    profile.add_argument("--config", default="configs/categorical/profile.yaml")
+    profile.add_argument("--run-dir", required=True)
     args = parser.parse_args(argv)
     if args.command == "prepare":
-        result = prepare_dataset(load_config(args.config), input_path=args.input, overwrite=args.overwrite)
+        result = prepare_dataset(load_config(args.config), input_path=args.input,
+                                 overwrite=args.overwrite, download=args.download)
+    elif args.command == "profile":
+        from .profiling import profile_costs
+        result = profile_costs(load_config(args.config), args.run_dir)
     elif args.command == "train":
-        result = train(load_config(args.config), args.run_dir)
+        result = train(load_config(args.config), args.run_dir, resume=args.resume)
     elif args.command == "generate":
         overrides = {k: getattr(args, k) for k in ("count", "seed", "steps", "method") if getattr(args, k) is not None}
         result = generate(args.checkpoint, args.output_dir, overrides=overrides, device_name=args.device)
@@ -56,7 +66,8 @@ def main(argv: list[str] | None = None) -> None:
     else:
         cfg = load_config(args.config)
         name = "smoke_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        root = Path(args.run_dir or Path("outputs/af4")/name)
+        parent = "outputs/categorical" if "categorical" in cfg else "outputs/af4"
+        root = Path(args.run_dir or Path(parent)/name)
         root.mkdir(parents=True, exist_ok=False)
         cfg["dataset"]["path"] = str(root/"data.npz")
         data = prepare_dataset(cfg)

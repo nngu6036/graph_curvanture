@@ -1,0 +1,7 @@
+extends: [../categorical/datasets/sbm_50.yaml, base.yaml]
+categorical:
+  train_limit: 64
+generation:
+  count: 200
+experiment:
+  name: poc_sbm_50

@@ -1,0 +1,7 @@
+extends: [../categorical/datasets/qm9.yaml, base.yaml]
+categorical:
+  train_limit: 256
+generation:
+  count: 1000
+experiment:
+  name: poc_qm9

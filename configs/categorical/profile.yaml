@@ -1,0 +1,9 @@
+extends: datasets/sbm_50.yaml
+profiling:
+  sizes: [50, 100, 150, 250]
+  repeats: 3
+  variants: [A1, B2]
+  flows: [continuous, discrete]
+  # Includes actual Peptides examples when the prepared archive is present.
+  peptides: data/af4/categorical/peptides.npz
+  steps: 5

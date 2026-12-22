@@ -1,0 +1,6 @@
+extends: smoke.yaml
+categorical:
+  flow: discrete
+  variant: B2
+experiment:
+  name: categorical_smoke_discrete

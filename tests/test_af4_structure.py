@@ -30,7 +30,7 @@ class AF4StructureTests(unittest.TestCase):
         values = af4_matrix(matrix)
         for u, v in graph.edges:
             triangles = len(set(graph[u]) & set(graph[v]))
-            squares = sum(matrix[a, b] for a in graph[u] if a != v
+            squares = sum(graph.has_edge(a, b) for a in graph[u] if a != v
                           for b in graph[v] if b != u and a != b)
             self.assertEqual(values[u, v], 4 - graph.degree(u) - graph.degree(v)
                              + 3 * triangles + 2 * squares)

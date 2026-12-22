@@ -1,0 +1,37 @@
+# Eight CPU fixture fits for exercising orchestration/selection, not research evidence.
+kind: categorical_suite
+purpose: pilot
+datasets:
+  - configs/categorical/smoke.yaml
+  - configs/categorical/smoke_small.yaml
+variants: [A1, B2]
+flows: [continuous, discrete]
+seeds: [7]
+overrides:
+  model:
+    hidden: 8
+    layers: 1
+  categorical:
+    train_limit: 4
+    val_limit: 1
+    profile_epochs: 1
+  training:
+    epochs: 1
+    batch_size: 2
+    device: cpu
+    validation_times: 1
+  source:
+    iterations: 1
+    batch_size: 2
+    proposal_attempts: 32
+  alignment:
+    max_iterations: 2
+    refinement_steps: 0
+    restarts: 0
+  generation:
+    count: 4
+    steps: 4
+selection:
+  metric_tolerance: 1.0e-8
+  score_tolerance: 1.0e-12
+  time_tolerance: 1.0e-8

@@ -1,6 +1,8 @@
 # AF4-guided sources for graph flow matching
 
-Runnable research starter for **Curvature-Guided Informative Sources and Gromov-Wasserstein Alignment for Graph Flow Matching**. The project implements connected degree-compatible sources, AF4-guided rewiring, degree-restricted GW alignment, a degree-only profile predictor, and standard conditional flow matching.
+Train an AF4 graph generator with connected degree-preserving sources and optimal transport alignment. Use the original [Community-small workflow](#community-small-prepare-train-generate-and-evaluate) for binary topology or the [categorical graph workflow](#categorical-graphs) to generate node labels, edge types and topology together.
+
+For the supervisor demonstration, start with the [single-seed POC](#single-seed-poc) and its [plan, results and metric definitions](docs/poc.md).
 
 This project has been regenerated after the workspace files were deleted. See [docs/restoration.md](docs/restoration.md) for the recovery scope. The supplied proposal and sample repository are reference material; no sample archive scripts are executed or copied into the implementation.
 
@@ -12,7 +14,18 @@ src/af4_flow/
   sources.py            connected HH, legal switches, AF4 batch search
   alignment.py          degree-restricted GW, hard rounding, AF4 refinement
   models.py             degree-only predictor and equivariant velocity
+  categorical_data.py   packed labeled graphs, deterministic splits and provenance
+  categorical_molecules.py  SMILES, atom and bond labels, raw validity checks
+  categorical.py        training priors, source controls and paired GW/FGW
+  flows.py              continuous velocity and discrete categorical samplers
+  categorical_pipeline.py   frozen predictor, flow fitting and checkpoint sampling
+  categorical_evaluation.py structural and categorical scores
+  orbits.py             exact graphlet orbit means through four nodes
+  poc_metrics.py        paired SBM and QM9 evaluation for the demonstration
+  poc_report.py         standalone panel report and numeric comparison
+  profiling.py          runtime and memory checks through 250 nodes
   data.py               numeric storage, exact targets, frozen graph splits
+  molecules.py          GDSS QM9 and ZINC250k heavy-atom graph preparation
   pipeline.py           training, target-free generation and diagnostics
   evaluation.py         MMD, connectedness, uniqueness, novelty, degree checks
   config.py             YAML inheritance, hashes and manifests
@@ -20,15 +33,20 @@ src/af4_flow/
 configs/
   base.yaml             shared initial settings
   smoke.yaml            two-epoch CPU check
-  datasets/             Community-small, Ego-small, SBM, regular controls
+  datasets/             Community-small, Ego-small, QM9, ZINC250k, SBM, regular
   experiments/          source, alignment and teacher-forcing ablations
   suite.yaml            36 configuration/seed combinations
   suites/smoke.yaml     small two-seed launcher check
+  categorical/          four SBM sizes, three molecular datasets, pilot and main suites
+  poc/                  one seed and 200 flow epochs each on SBM-50 and QM9
 scripts/
   run_af4_flow.py        direct preparation/training/generation/evaluation entrypoint
+  run_poc.py            prepare, fit, generate, evaluate and report both POC runs
   rebuild_inputs.py     rebuild deleted numeric benchmark import files
   run_experiments.py    read-only plan by default; --execute launches
   summarize_results.py per-run CSV and seed-level mean/std
+  audit_categorical_data.py  training graph motifs and AF4 sensitivity
+  select_flow.py         paired validation selection and comparison table
 tests/                  invariants, models, storage and integration checks
 docs/                   method mapping, protocol and restoration notes
 data/processed/         numeric import files (ignored)
@@ -38,11 +56,13 @@ outputs/af4/            independent runs and generation artifacts (ignored)
 
 ## Environment (Linux)
 
-Use Bash and Python 3.11 or newer. **Run every command from the project root**, the directory containing `pyproject.toml`, `configs/` and `src/`. All paths below are relative to that directory.
+Use Bash and Python 3.9 or newer. **Run every command from the project root**, the directory containing `pyproject.toml`, `configs/` and `src/`. All paths below are relative to that directory.
 
 Commands call Python script files directly, such as `.venv/bin/python scripts/run_af4_flow.py train ...`. They use the virtual environment's interpreter without shared environment variables or environment activation. The entry script loads the local source package automatically. Each stage can be run in a separate terminal opened at the project root once its input files exist.
 
 ### 1. Install dependencies
+
+If you already have an active environment for this project, skip creating a new one and use `python` in place of `.venv/bin/python` throughout this guide.
 
 ```bash
 python3 --version
@@ -64,6 +84,42 @@ Check the CLI and CUDA availability:
 ```
 
 The training config uses `device: auto`, selecting CUDA when PyTorch reports it available and CPU otherwise. AF4 search and GW alignment run on CPU. Runtime dependencies are also listed in `requirements-af4.txt`; `requirements.txt` includes that list.
+
+## Single-seed POC
+
+Run these Linux commands from the project root after creating `.venv` above. Use Python 3.11 to match the demonstrated environment. The [protocol and measured results](docs/poc.md) cover both datasets.
+
+1. Install the molecular evaluation packages alongside the model.
+
+```bash
+.venv/bin/python -m pip install -e ".[poc]"
+```
+
+2. Preview the two fits without starting training.
+
+```bash
+.venv/bin/python scripts/run_poc.py
+```
+
+3. Run the complete experiment. This command prepares missing archives and fetches missing checksum-verified QM9 inputs. Omit `--download` when working offline with local data.
+
+```bash
+.venv/bin/python scripts/run_poc.py --execute --download
+```
+
+The runner fits the B2 continuous model with seed 7 for 200 flow epochs on each training subset. It evaluates 200 SBM-50 draws and 1,000 QM9 draws against validation graphs. Open `outputs/poc/panel.html` in a browser. The paired scores are in `outputs/poc/metrics.csv`, with per-draw molecular outcomes in `outputs/poc/qm9/molecules.csv`.
+
+Repeating the command verifies existing checkpoints and samples, then recomputes the scores and report. To continue a stopped training job from its last completed epoch, run
+
+```bash
+.venv/bin/python scripts/run_poc.py --execute --download --resume
+```
+
+To train from scratch while retaining the original run, use a fresh output directory.
+
+```bash
+.venv/bin/python scripts/run_poc.py --execute --download --output-root outputs/poc_repeat
+```
 
 ## Community-small: prepare, train, generate and evaluate
 
@@ -140,7 +196,7 @@ Read the report:
   outputs/af4/community_small_seed7/generation_seed10007/metrics_val.json
 ```
 
-The report compares both generated graphs and their paired source-only graphs with the validation population. It includes degree, clustering, spectral and AF4 histogram MMD, connectedness, uniqueness, novelty and conditioned degree errors. Orbit MMD remains unavailable until a backend is integrated.
+The report compares both generated graphs and their paired source-only graphs with the validation population. It includes degree, clustering, spectral and AF4 histogram MMD, connectedness, uniqueness, novelty and conditioned degree errors. This binary workflow leaves orbit MMD unset. The [SBM-50 POC](#single-seed-poc) includes exact orbit MMD.
 
 ### 6. Measure profile prediction, alignment and flow errors
 
@@ -215,6 +271,41 @@ Run the small synthetic smoke check:
 
 The smoke check uses a separate toy dataset, two training epochs and six generated graphs. It verifies execution and invariants, not Community-small benchmark performance.
 
+## Prepare QM9 and ZINC250k
+
+This section prepares the original binary datasets. For atom and bond labels, use [categorical graphs](#categorical-graphs).
+
+Run these commands from the project root. Install the project with the RDKit extra once.
+
+```bash
+.venv/bin/python -m pip install -e ".[molecules]"
+```
+
+If Community-small already runs in your active environment, you can install just RDKit instead. The direct scripts load the project from `src/`.
+
+```bash
+python -m pip install "rdkit>=2023.9"
+```
+
+Each command fetches its missing [GDSS files](https://github.com/harryjo97/GDSS/tree/24cc490e0c5b39cbd265fda33ab2bc8b528d4454/data), verifies SHA-256 checksums, freezes the splits and computes exact AF4 profiles in one step.
+
+```bash
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/datasets/qm9.yaml --download
+
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/datasets/zinc.yaml --download
+```
+
+| Dataset | Graphs | Train | Validation | Test | Ready for training |
+| --- | ---: | ---: | ---: | ---: | --- |
+| QM9 | 133,882 | 119,800 | 1,000 | 13,082 | `data/af4/qm9.npz` |
+| ZINC250k | 249,455 | 223,568 | 1,000 | 24,887 | `data/af4/zinc.npz` |
+
+The original dataset configs preserve **heavy-atom topology only**. Every bond becomes one undirected binary edge. Atom types, bond orders, charges and stereochemistry are omitted. Molecules with identical topologies remain separate rows and can occur in different splits. Graph novelty and uniqueness here refer to topology.
+
+The GDSS QM9 CSV includes three single-heavy-atom molecules (rows 0, 1 and 2). They have no edge for AF4 and are excluded. All ZINC250k rows are retained. The original GDSS test IDs stay fixed. For each dataset, a seeded permutation (42) selects 1,000 validation rows from the remaining pool. This is a project validation split.
+
+The commands cache raw inputs in `data/raw/gdss/`. With those files present, omit `--download` to work offline. For another local directory, see the [offline commands and row mapping](scripts/README.md#qm9-and-zinc250k). Existing prepared datasets are protected unless you pass `--overwrite`. The same dataset configs can be passed to `train` with a fresh run directory. Full training repeats AF4 search and GW alignment for every graph each epoch, so budget accordingly.
+
 ## Other datasets and experiment suites
 
 To import another graph population, use `prepare --input` with a JSON list of adjacency matrices or a numeric NPZ containing padded `adjacency`, `num_nodes`, and optionally all three `train_indices`, `val_indices`, `test_indices`. Inputs must be simple, binary, connected undirected graphs with an edge; no silent degree-changing repair occurs. Missing splits use a fixed NumPy permutation with approximate 64/16/20 proportions. [scripts/README.md](scripts/README.md) documents Ego-small reconstruction and other dataset preparation details.
@@ -249,12 +340,100 @@ Launch the full benchmark workload when the protocol and compute budget are read
 
 [scripts/README.md](scripts/README.md) describes source/ODE budget overrides and aggregation. [docs/experiments.md](docs/experiments.md) describes the controls and remaining publication work. [docs/model.md](docs/model.md) maps modules to the proposal.
 
+## Categorical graphs
+
+See [local validation results and resource estimates](docs/categorical-validation.md) for the data checks, sampled curvature signal and limits of the short runs.
+
+All commands below run independently from the project root in Linux after their inputs exist. Use the virtual environment from [installation](#1-install-dependencies). The molecular datasets require RDKit. See [the model and experiment protocol](docs/categorical.md) for the equations, ablations and interpretation of the results.
+
+### 1. Check both flows
+
+```bash
+.venv/bin/python -m pip install -e ".[dev,molecules]"
+.venv/bin/pytest -q
+.venv/bin/python scripts/run_af4_flow.py smoke --config configs/categorical/smoke.yaml
+.venv/bin/python scripts/run_af4_flow.py smoke --config configs/categorical/smoke_discrete.yaml
+```
+
+The first smoke run uses a continuous flow with AF4 and GW. The second uses a discrete flow with category-aware AF4 and FGW. Each creates its own 50-node data, trains on CPU, generates five samples and prints the path to `metrics_val.json`. These checks establish that the pipeline runs.
+
+### 2. Prepare the seven datasets
+
+Run each preparation command once. If a prepared archive already exists, reuse it. To rebuild one intentionally, supply `--overwrite` and start new runs. Downloads are checksum-verified. Use `--input` for an existing raw file with its corresponding split file alongside it.
+
+```bash
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/sbm_50.yaml
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/sbm_100.yaml
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/sbm_150.yaml
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/sbm_250.yaml
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/peptides.yaml --download
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/qm9.yaml --download
+.venv/bin/python scripts/run_af4_flow.py prepare --config configs/categorical/datasets/zinc.yaml --download
+```
+
+Only SBM-100 and Peptides are needed for the pilot. The packed archives live in `data/af4/categorical/`. The synthetic datasets have 1,000 graphs per size. The Peptides archive retains all 15,535 records. After removing hydrogen nodes, 15,376 graphs are connected and eligible for the study.
+
+### 3. Check curvature variation and cost
+
+```bash
+.venv/bin/python scripts/audit_categorical_data.py --config configs/categorical/datasets/peptides.yaml --output outputs/categorical/audit_peptides.json
+.venv/bin/python scripts/audit_categorical_data.py --config configs/categorical/datasets/sbm_250.yaml --output outputs/categorical/audit_sbm_250.json
+.venv/bin/python scripts/run_af4_flow.py profile --config configs/categorical/profile.yaml --run-dir outputs/categorical/profile
+```
+
+Inspect the single-switch AF4 differences and the time per training example before committing to the suite. Profiling builds synthetic fixtures at four sizes and includes Peptides when prepared. It records CPU process peak memory, CUDA allocations when available, stage timings and the actual number of sampling calls.
+
+### 4. Train and sample a single model
+
+This optional example uses A1 with continuous flow on SBM-50. Change the `categorical.flow` and `categorical.variant` settings in a separate YAML to run another combination. Use new output directories for each run.
+
+```bash
+.venv/bin/python scripts/run_af4_flow.py train --config configs/categorical/datasets/sbm_50.yaml --run-dir outputs/categorical/sbm50_a1/train
+.venv/bin/python scripts/run_af4_flow.py generate --checkpoint outputs/categorical/sbm50_a1/train/best.pt --output-dir outputs/categorical/sbm50_a1/generation --count 100 --seed 10007
+.venv/bin/python scripts/run_af4_flow.py evaluate --dataset data/af4/categorical/sbm_50.npz --samples outputs/categorical/sbm50_a1/generation/samples.npz --split val
+.venv/bin/python scripts/run_af4_flow.py diagnose --dataset data/af4/categorical/sbm_50.npz --checkpoint outputs/categorical/sbm50_a1/train/best.pt --output outputs/categorical/sbm50_a1/diagnostics_val.json
+```
+
+The checkpoint includes the training degree bank, fitted priors, vocabularies and both networks. Generation only reads the checkpoint. To resume an interrupted categorical fit at its last completed epoch, repeat the training command with `--resume` and the original config.
+
+### 5. Compare both flow frameworks
+
+The first command previews the 24 jobs. The second fits them. The pilot uses 128 training and 32 validation graphs per dataset, A1 and B2, three seeds, five flow epochs, 32 generations and 32 network calls per sample. The selector gives structure and categorical quality 50% each. It requires matching initial graphs, training pairs and budgets.
+
+```bash
+.venv/bin/python scripts/run_experiments.py --suite configs/categorical/pilot.yaml --output-root outputs/categorical/pilot
+.venv/bin/python scripts/run_experiments.py --suite configs/categorical/pilot.yaml --output-root outputs/categorical/pilot --execute
+.venv/bin/python scripts/summarize_results.py --output-root outputs/categorical/pilot --split val
+.venv/bin/python scripts/select_flow.py --suite configs/categorical/pilot.yaml --root outputs/categorical/pilot --output outputs/categorical/selection.json
+```
+
+Inspect `selection.json` and `selection.comparisons.csv`. Keep the resolved pilot settings fixed for the main study. A tied validation score uses median sampling time at the same evaluation budget. A tie on both measures leaves the selection unresolved.
+
+### 6. Run the selected flow and score saved samples
+
+The main suite runs **126 full fits** with the supplied defaults. Review the dry run and cost report before adding `--execute`. Each job uses its own directory. For an interrupted job, repeat the suite execution command with `--resume-run` followed by the exact run ID shown in the preview.
+
+```bash
+.venv/bin/python scripts/run_experiments.py --suite configs/categorical/main.yaml --selection outputs/categorical/selection.json --output-root outputs/categorical/main
+.venv/bin/python scripts/run_experiments.py --suite configs/categorical/main.yaml --selection outputs/categorical/selection.json --output-root outputs/categorical/main --execute
+.venv/bin/python scripts/summarize_results.py --output-root outputs/categorical/main --split val
+```
+
+After fixing the protocol, evaluate the existing samples against the test references once. The runner checks file hashes before scoring. It leaves the trained weights and generated graphs unchanged.
+
+```bash
+.venv/bin/python scripts/run_experiments.py --suite configs/categorical/main.yaml --selection outputs/categorical/selection.json --output-root outputs/categorical/main --score-existing --split test
+.venv/bin/python scripts/summarize_results.py --output-root outputs/categorical/main --split test
+```
+
+Read `summary_test/runs.csv`, `aggregate.csv`, `paired_differences.csv`, `missing_runs.csv` and `missing_pairs.csv` under the main output directory. Use a fresh `--destination` for subsequent summaries.
+
 ## Research scope
 
 - Source construction preserves exact labelled degrees. The degree-compatible mathematical training bridge preserves weighted row sums. The learned ODE and threshold decoder can change final degrees; output degree errors are measured.
 - The profile predictor is a degree-only DeepSets encoder with a variable-length sorted quantile-query head. The velocity backbone is compact dense message passing. These and the optimizer settings are initial implementation choices for validation.
 - GW is an unregularized local conditional-gradient solver with degree-block Hungarian assignment, seeded starts and hard rounding. Soft and hard errors are recorded separately.
-- Histogram Gaussian MMD is explicitly defined and is not automatically comparable with published benchmark estimators. Orbit MMD is marked unavailable until a backend is integrated. Nearest-training similarity currently compares degree histograms, not topology distance.
-- Full AF4 rescoring and source refresh on each presentation favor correctness on small graphs. Incremental updates, caching, resume, large-graph scaling and external model baselines are future work.
+- Compare MMD values only when descriptors, kernels, bandwidths and estimators match. The POC computes orbit MMD using mean node counts for 15 orbits. Nearest-training similarity measures agreement between degree histograms.
+- The original workflow recomputes AF4. The categorical workflow uses exact sparse switch updates, cached target distances, chunked pair scoring and epoch checkpoints. External model baselines remain future work.
 - Full multi-seed benchmark experiments and scientific conclusions remain to be produced. Smoke runs only verify execution and invariants.
 

@@ -1,0 +1,24 @@
+# Starter fit budgets; profile cost before executing and freeze this file before selection.
+kind: categorical_suite
+purpose: pilot
+datasets:
+  - configs/categorical/datasets/sbm_100.yaml
+  - configs/categorical/datasets/peptides.yaml
+variants: [A1, B2]
+flows: [continuous, discrete]
+seeds: [7, 17, 27]
+overrides:
+  categorical:
+    train_limit: 128
+    val_limit: 32
+    profile_epochs: 10
+  training:
+    epochs: 5
+    batch_size: 8
+  generation:
+    count: 32
+    steps: 32
+selection:
+  metric_tolerance: 1.0e-8
+  score_tolerance: 1.0e-12
+  time_tolerance: 1.0e-8

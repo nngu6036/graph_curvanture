@@ -8,14 +8,18 @@ certificate of globally optimal graph matching.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
+import hashlib
+from threading import Lock
 from time import perf_counter
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
+from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import shortest_path
 
-from .curvature import af4_matrix
+from .curvature import SparseAF4, af4_matrix
 
 
 @dataclass
@@ -63,15 +67,30 @@ def _permutation_plan(permutation: np.ndarray) -> np.ndarray:
     return plan
 
 
-def _gw_objective(distance0: np.ndarray, distance1: np.ndarray, plan: np.ndarray) -> float:
-    """Squared GW objective, including marginals (also valid off the polytope)."""
+def _gw_objective(distance0: np.ndarray, distance1: np.ndarray, plan: np.ndarray,
+                  linear_cost: np.ndarray | None = None) -> float:
+    """Squared GW loss plus an optional weighted linear mismatch cost."""
     rows, columns = plan.sum(axis=1), plan.sum(axis=0)
     constant = rows @ (distance0**2) @ rows + columns @ (distance1**2) @ columns
     cross = np.sum((distance0 @ plan @ distance1.T) * plan)
-    return float(constant - 2.0 * cross)
+    return float(constant - 2.0 * cross) + _linear_term(plan, linear_cost)
 
 
-def _solve_degree_gw(distance0, distance1, blocks, config, rng):
+def _linear_term(plan, linear_cost):
+    return float(np.sum(linear_cost * plan)) if linear_cost is not None else 0.
+
+
+def _gw_gradient(distance0, distance1, plan, linear_cost=None, constant=None):
+    if constant is None:
+        constant = (((distance0**2) @ plan.sum(1))[:, None]
+                    + ((distance1**2) @ plan.sum(0))[None, :])
+    gradient = 2.0 * constant - 4.0 * (distance0 @ plan @ distance1.T)
+    if linear_cost is not None:
+        gradient += linear_cost
+    return gradient
+
+
+def _solve_degree_gw(distance0, distance1, blocks, config, rng, linear_cost=None):
     n = distance0.shape[0]
     max_iterations = int(config.get("max_iterations", 100))
     tolerance = float(config.get("tolerance", 1e-8))
@@ -95,12 +114,13 @@ def _solve_degree_gw(distance0, distance1, blocks, config, rng):
     total_iterations = 0
     for start in starts:
         plan = start.copy()
-        objective = _gw_objective(distance0, distance1, plan)
+        objective = _gw_objective(distance0, distance1, plan, linear_cost)
         initial_objective = objective
+        initial_gw = objective - _linear_term(plan, linear_cost)
         converged = False
         gap = float("inf")
         for iteration in range(1, max_iterations + 1):
-            gradient = 2.0 * constant - 4.0 * (distance0 @ plan @ distance1.T)
+            gradient = _gw_gradient(distance0, distance1, plan, linear_cost, constant)
             vertex = _permutation_plan(_block_assignment(gradient, blocks))
             direction = vertex - plan
             linear = float(np.sum(gradient * direction))
@@ -117,16 +137,26 @@ def _solve_degree_gw(distance0, distance1, blocks, config, rng):
             if step == 0:
                 break
             plan += step * direction
-            objective = _gw_objective(distance0, distance1, plan)
+            # The linear term enters the slope only. Its second derivative is zero.
+            objective = _gw_objective(distance0, distance1, plan, linear_cost)
+        else:
+            # The iteration limit can be reached just after updating the plan.
+            # Report the gap of the returned iterate, not its predecessor.
+            gradient = _gw_gradient(distance0, distance1, plan, linear_cost, constant)
+            vertex = _permutation_plan(_block_assignment(gradient, blocks))
+            gap = max(0., float(np.sum(gradient * (plan - vertex))))
+            converged = gap <= tolerance * max(1., abs(objective))
         total_iterations += iteration
         record = {
-            "soft_gw_objective": max(0.0, objective),
-            "initial_soft_gw_objective": max(0.0, initial_objective),
+            "soft_gw_objective": max(0.0, objective - _linear_term(plan, linear_cost)),
+            "initial_soft_gw_objective": max(0.0, initial_gw),
+            "initial_soft_objective": max(0.0, initial_objective),
+            "soft_objective": max(0.0, objective),
             "solver_iterations": iteration,
             "solver_converged": converged,
             "solver_frank_wolfe_gap": gap,
         }
-        if best is None or objective < best[1]["soft_gw_objective"]:
+        if best is None or objective < best[1]["soft_objective"]:
             best = (plan.copy(), record)
     plan, diagnostics = best
     diagnostics["solver_total_iterations"] = total_iterations
@@ -143,7 +173,69 @@ def _hard_errors(source, target, curvature0, curvature1, permutation):
     return adjacency_error, curvature_error, int(common.sum())
 
 
-def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.random.Generator) -> AlignmentResult:
+def _hard_swap_deltas(source, target, curvature0, curvature1, permutation,
+                      alpha, beta, linear_cost=None):
+    """Exact change in hard cost for all swaps, with quadratic storage.
+
+    The full adjacency error is a constant minus four times the number
+    of common undirected edges. R[i,j] scores matching source row i to
+    aligned target row j with every other assignment held fixed.
+    """
+    ix = np.ix_(permutation, permutation)
+    aligned = target[ix].astype(float, copy=False)
+    af = curvature1[ix].astype(float)
+    a = csr_matrix(source, dtype=float)
+    f = csr_matrix(curvature0, dtype=float)
+    rows = -4*alpha*(a @ aligned.T)
+    if beta:
+        # Expand the common-edge square. AF4 vanishes on nonedges.
+        rows += beta*(f.multiply(f) @ aligned.T + a @ (af**2).T - 2*(f @ af.T))
+    if linear_cost is not None:
+        rows += linear_cost[:, permutation] / len(permutation)
+    delta = rows + rows.T - np.diag(rows)[:, None] - np.diag(rows)[None, :]
+    # The i,j edge is unchanged by exchanging its endpoints. Both tentative
+    # row matches incorrectly compared it to a diagonal entry.
+    delta += 2*source*aligned*(-4*alpha + beta*(curvature0 - af)**2)
+    return delta
+
+
+def _curvature(a):
+    if not a.any():
+        return np.zeros_like(a)
+    if len(a) >= 64 and a.sum() < len(a)**2 / 4:
+        return SparseAF4(a).matrix()
+    return af4_matrix(a)
+
+
+# Only topology-dependent arrays are cached. Labels, source draws and
+# permutations always belong to the current presentation.
+_TARGETS = OrderedDict()
+_CACHE_LOCK = Lock()
+_CACHE_BYTES = 0
+
+
+def _target_cache(key, capacity, matrices=None):
+    global _CACHE_BYTES
+    with _CACHE_LOCK:
+        previous = _TARGETS.pop(key, None)
+        if previous is not None:
+            _CACHE_BYTES -= sum(a.nbytes for a in previous)
+        entry = previous if matrices is None else matrices
+        size = sum(a.nbytes for a in entry) if entry is not None else 0
+        while _TARGETS and _CACHE_BYTES + min(size, capacity) > capacity:
+            _, evicted = _TARGETS.popitem(last=False)
+            _CACHE_BYTES -= sum(a.nbytes for a in evicted)
+        if entry is not None and size <= capacity:
+            for a in entry:
+                a.flags.writeable = False
+            _TARGETS[key] = entry
+            _CACHE_BYTES += size
+            return entry
+    return None
+
+
+def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.random.Generator,
+                 *, category_cost: np.ndarray | None = None) -> AlignmentResult:
     """Align target into source order; ``permutation[i]`` is target's node for i.
 
     ``degree_gw_refine`` performs greedy same-degree target assignment swaps
@@ -161,9 +253,25 @@ def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.r
     if kind not in {"identity", "degree_random", "degree_gw", "degree_gw_refine"}:
         raise ValueError(f"Unknown alignment kind: {kind!r}.")
     degree0, degree1 = source.sum(axis=1), target.sum(axis=1)
+    gamma = float(config.get("gamma", 0.))
+    if not np.isfinite(gamma) or gamma < 0:
+        raise ValueError("FGW gamma must be finite and nonnegative")
+    if category_cost is not None:
+        category_cost = np.asarray(category_cost, dtype=float)
+        if category_cost.shape != source.shape or not np.isin(category_cost, (0, 1)).all():
+            raise ValueError("Expected a binary source-to-target category mismatch matrix")
+    if gamma and (category_cost is None or "gw" not in kind):
+        raise ValueError("A positive gamma requires a GW aligner and source and target categories")
+    linear_cost = gamma * category_cost if gamma else None
+    budget = float(config.get("target_cache_mb", 0))
+    if not np.isfinite(budget) or budget < 0:
+        raise ValueError("target_cache_mb must be finite and nonnegative")
+    capacity = int(budget * 1024**2)
     started = perf_counter()
+    key = hashlib.sha256(target.astype(np.uint8).tobytes()).digest() if capacity else None
+    cached = _target_cache(key, capacity) if capacity else None
     distance0 = shortest_path(source, directed=False, unweighted=True)
-    distance1 = shortest_path(target, directed=False, unweighted=True)
+    distance1 = cached[0] if cached else shortest_path(target, directed=False, unweighted=True)
     dissimilarity_seconds = perf_counter() - started
     connected = np.isfinite(distance0).all() and np.isfinite(distance1).all()
     if kind != "identity" and not connected:
@@ -171,6 +279,8 @@ def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.r
     blocks = None if kind == "identity" else _degree_blocks(degree0, degree1)
     diagnostics = {
         "kind": kind,
+        "gamma": gamma,
+        "target_cache_hit": cached is not None,
         "solver": "degree_block_frank_wolfe" if "gw" in kind else "none",
         "dissimilarity": "unweighted_shortest_path",
         "dissimilarity_seconds": dissimilarity_seconds,
@@ -183,7 +293,7 @@ def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.r
     }
     if "gw" in kind:
         started = perf_counter()
-        plan, solver_diagnostics = _solve_degree_gw(distance0, distance1, blocks, config, rng)
+        plan, solver_diagnostics = _solve_degree_gw(distance0, distance1, blocks, config, rng, linear_cost)
         diagnostics.update(solver_diagnostics)
         diagnostics["solver_seconds"] = perf_counter() - started
         started = perf_counter()
@@ -202,16 +312,25 @@ def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.r
     diagnostics["column_marginal_error"] = float(np.max(np.abs(plan.sum(axis=0) - 1.0 / n)))
     forbidden = degree0[:, None] != degree1[None, :]
     diagnostics["degree_support_violation"] = float(np.sum(np.abs(plan[forbidden])))
+    diagnostics["soft_category_error"] = _linear_term(plan, category_cost)
     started = perf_counter()
     # Bernoulli conventional controls can have no edges, hence no AF4 entries.
-    curvature0 = af4_matrix(source) if source.any() else np.zeros_like(source)
-    curvature1 = af4_matrix(target) if target.any() else np.zeros_like(target)
+    curvature0 = _curvature(source)
+    curvature1 = cached[1] if cached else _curvature(target)
+    if capacity and not cached:
+        _target_cache(key, capacity, (distance1, curvature1))
     diagnostics["curvature_seconds"] = perf_counter() - started
     alpha, beta = float(config.get("alpha", 1.0)), float(config.get("beta", 1.0))
     if not np.isfinite([alpha, beta]).all() or alpha < 0 or beta < 0:
         raise ValueError("Alignment refinement alpha and beta must be finite and nonnegative.")
+    def category_mismatch(p):
+        return int(category_cost[np.arange(n), p].sum()) if category_cost is not None else 0
+
     before = _hard_errors(source, target, curvature0, curvature1, permutation)
-    objective = alpha * before[0] + beta * before[1]
+    diagnostics["adjacency_squared_error_before"] = before[0]
+    diagnostics["curvature_common_edge_error_before"] = before[1]
+    diagnostics["category_mismatch_before"] = category_mismatch(permutation)
+    objective = alpha * before[0] + beta * before[1] + gamma * category_mismatch(permutation)/n
     diagnostics["refinement_objective_before"] = objective
     diagnostics["refinement_accepted_swaps"] = 0
     if kind == "degree_gw_refine":
@@ -219,31 +338,33 @@ def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.r
         if steps < 0:
             raise ValueError("refinement_steps must be nonnegative.")
         started = perf_counter()
-        for _ in range(steps):
-            best_permutation, best_objective = None, objective
-            for source_ids, _target_ids in blocks:
-                for offset, first in enumerate(source_ids):
-                    for second in source_ids[offset + 1:]:
-                        candidate = permutation.copy()
-                        candidate[first], candidate[second] = candidate[second], candidate[first]
-                        errors = _hard_errors(source, target, curvature0, curvature1, candidate)
-                        candidate_objective = alpha * errors[0] + beta * errors[1]
-                        if candidate_objective < best_objective - 1e-12:
-                            best_permutation, best_objective = candidate, candidate_objective
-            if best_permutation is None:
+        # Keep the existing degree-block order to break ties reproducibly.
+        pairs = [ids[np.asarray(np.triu_indices(len(ids), 1))] for ids, _ in blocks if len(ids) > 1]
+        if pairs:
+            i, j = np.concatenate(pairs, axis=1)
+        for _ in range(steps if pairs else 0):
+            deltas = _hard_swap_deltas(source, target, curvature0, curvature1, permutation,
+                                       alpha, beta, linear_cost)
+            which = int(np.argmin(deltas[i, j]))
+            first, second = i[which], j[which]
+            if deltas[first, second] >= -1e-12:
                 break
-            permutation, objective = best_permutation, best_objective
+            permutation[first], permutation[second] = permutation[second], permutation[first]
             diagnostics["refinement_accepted_swaps"] += 1
         diagnostics["refinement_seconds"] = perf_counter() - started
     errors = _hard_errors(source, target, curvature0, curvature1, permutation)
+    mismatch = category_mismatch(permutation)
     diagnostics.update({
-        "refinement_objective_after": alpha * errors[0] + beta * errors[1],
+        "refinement_objective_after": alpha*errors[0] + beta*errors[1] + gamma*mismatch/n,
+        "category_mismatch_after": mismatch,
         "adjacency_squared_error": errors[0],
         "curvature_common_edge_error": errors[1],
         "common_edge_count": errors[2],
         "degree_mismatch_count": int(np.count_nonzero(degree0 != degree1[permutation])),
         "hard_gw_objective": max(0.0, _gw_objective(distance0, distance1, _permutation_plan(permutation))) if connected else None,
     })
+    if connected:
+        diagnostics["hard_objective"] = diagnostics["hard_gw_objective"] + gamma*mismatch/n
     if not np.array_equal(np.sort(permutation), np.arange(n)):
         raise RuntimeError("Alignment rounding did not produce a permutation.")
     if kind != "identity" and diagnostics["degree_mismatch_count"]:

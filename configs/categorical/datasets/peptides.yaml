@@ -1,0 +1,11 @@
+extends: ../base.yaml
+dataset:
+  name: peptides
+  kind: categorical_molecules
+  input: data/raw/lrgb/peptide_multi_class_dataset.csv.gz
+  path: data/af4/categorical/peptides.npz
+  min_nodes: 2
+  max_nodes: 65535
+  count: 15535
+experiment:
+  name: peptides

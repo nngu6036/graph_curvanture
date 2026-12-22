@@ -1,0 +1,25 @@
+extends: ../base.yaml
+categorical:
+  flow: continuous
+  variant: A1
+  lambda_mix: 1.0
+  profile_epochs: 5
+  pair_chunk: 4096
+  trace_limit: 10
+  cpu_threads: 1
+source:
+  sparse_af4: true
+  trace: false
+alignment:
+  gamma: 1.0
+  target_cache_mb: 32
+training:
+  batch_size: 8
+  epochs: 50
+generation:
+  seed: 10007
+  method: auto
+  steps: 100
+  count: 100
+experiment:
+  name: categorical

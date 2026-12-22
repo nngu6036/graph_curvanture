@@ -103,7 +103,12 @@ def validate(predictor, velocity, data: GraphDataset, config: dict, device: torc
             "val_profile_mse": float(np.mean(profile_losses))}, audits
 
 
-def train(config: dict, run_dir: str | Path) -> Path:
+def train(config: dict, run_dir: str | Path, *, resume: bool = False) -> Path:
+    if "categorical" in config:
+        from .categorical_pipeline import train_categorical
+        return train_categorical(config, run_dir, resume=resume)
+    if resume:
+        raise ValueError("Only categorical checkpoints support --resume")
     cfg = deepcopy(config)
     training = cfg["training"]
     seed = int(training["seed"])
@@ -202,6 +207,9 @@ def generate(checkpoint: str | Path, output_dir: str | Path, *, overrides: dict 
     device = device_for(device_name)
     checkpoint = Path(checkpoint)
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if state.get("schema_version") == 2:
+        from .categorical_pipeline import generate_categorical
+        return generate_categorical(state, checkpoint, output_dir, overrides, device)
     cfg = state["config"]
     gen = {**cfg["generation"], **(overrides or {})}
     count, seed = int(gen["count"]), int(gen["seed"])
@@ -281,13 +289,16 @@ def generate(checkpoint: str | Path, output_dir: str | Path, *, overrides: dict 
 def evaluate(dataset_path: str | Path, samples_path: str | Path, split: str = "val") -> Path:
     if split not in {"val", "test"}:
         raise ValueError("Evaluation reference must be val or test")
-    data = load_dataset(dataset_path)
     samples_path = Path(samples_path)
     manifest = json.loads((samples_path.parent/"manifest.json").read_text(encoding="utf-8"))
     if manifest["dataset_sha256"] != file_hash(dataset_path):
         raise ValueError("Evaluation dataset differs from checkpoint's prepared dataset")
     if manifest["samples_sha256"] != file_hash(samples_path):
         raise ValueError("Samples differ from their generation manifest")
+    if manifest.get("schema_version") == 2:
+        from .categorical_evaluation import evaluate_categorical
+        return evaluate_categorical(dataset_path, samples_path, manifest, split)
+    data = load_dataset(dataset_path)
     with np.load(samples_path, allow_pickle=False) as samples:
         graphs = [a[:int(n), :int(n)] for a, n in zip(samples["adjacency"], samples["num_nodes"])]
         sources = [a[:int(n), :int(n)] for a, n in zip(samples["source_adjacency"], samples["num_nodes"])]
@@ -319,6 +330,9 @@ def diagnose(checkpoint: str | Path, dataset_path: str | Path, output: str | Pat
     if state["dataset_sha256"] != file_hash(dataset_path):
         raise ValueError("Diagnostics dataset differs from checkpoint's prepared dataset")
     device = device_for(device_name)
+    if state.get("schema_version") == 2:
+        from .categorical_pipeline import diagnose_categorical
+        return diagnose_categorical(state, checkpoint, dataset_path, dest, split, device)
     predictor, velocity = make_models(state["config"], device)
     predictor.load_state_dict(state["profile_state"])
     velocity.load_state_dict(state["velocity_state"])

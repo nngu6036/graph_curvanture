@@ -1,0 +1,29 @@
+extends: datasets/sbm_50.yaml
+dataset:
+  name: categorical_smoke
+  count: 10
+  path: data/af4/categorical/fixture_50.npz
+model:
+  hidden: 16
+  layers: 1
+categorical:
+  profile_epochs: 1
+  trace_limit: 3
+source:
+  iterations: 2
+  batch_size: 2
+  proposal_attempts: 64
+alignment:
+  max_iterations: 4
+  refinement_steps: 1
+  restarts: 0
+training:
+  device: cpu
+  epochs: 2
+  batch_size: 2
+  validation_times: 1
+generation:
+  count: 5
+  steps: 5
+experiment:
+  name: categorical_smoke

@@ -1,0 +1,21 @@
+# Verify pairing with the real pilot datasets at a small budget.
+# The main suite accepts only the separate research pilot.yaml.
+kind: categorical_suite
+purpose: pilot
+datasets:
+  - configs/categorical/datasets/sbm_100.yaml
+  - configs/categorical/datasets/peptides.yaml
+variants: [A1, B2]
+flows: [continuous, discrete]
+seeds: [7, 17, 27]
+overrides:
+  categorical:
+    profile_epochs: 10
+    train_limit: 8
+    val_limit: 3
+  training:
+    epochs: 1
+    batch_size: 8
+  generation:
+    steps: 32
+    count: 4

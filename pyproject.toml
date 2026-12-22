@@ -7,14 +7,20 @@ name = "af4-flow"
 version = "0.1.0"
 description = "AF4-guided degree-preserving sources for graph flow matching"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.9"
 dependencies = [
   "numpy>=1.24,<3", "scipy>=1.11,<2", "networkx>=3.2,<4",
-  "torch>=2.2", "PyYAML>=6,<7",
+  "torch>=2.2", "PyYAML>=6,<7", "threadpoolctl>=3.1", "psutil>=5.9",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10"]
+molecules = ["rdkit>=2023.9"]
+poc = [
+  "rdkit>=2023.9", "eden-kernel==0.3.1350", "fcd-torch==1.0.7",
+  # fcd-torch 1.0.7 calls scipy.linalg.sqrtm with the legacy disp argument.
+  "scipy<1.18",
+]
 
 [project.scripts]
 af4-flow = "af4_flow.cli:main"

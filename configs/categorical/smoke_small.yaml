@@ -1,0 +1,7 @@
+extends: smoke.yaml
+dataset:
+  name: categorical_smoke_small
+  path: data/af4/categorical/fixture_20.npz
+  seed: 73
+  num_nodes: 20
+  expected_degree: 4

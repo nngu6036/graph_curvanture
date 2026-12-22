@@ -1,5 +1,9 @@
 # Experiment commands
 
+For the 200-epoch SBM-50 and QM9 demonstration, see the [POC walkthrough](../README.md#single-seed-poc). Run `python scripts/run_poc.py` to preview the plan or `python scripts/run_poc.py --execute --download` to run it from the repository root with the POC dependencies installed.
+
+For categorical node and edge generation, see the [Linux walkthrough](../README.md#categorical-graphs) and the [synthetic rehearsal](../docs/categorical.md#rehearse-the-main-suite-without-research-data). The categorical workflow adds `profile`, `audit_categorical_data.py`, `select_flow.py` and `--score-existing` to the original commands.
+
 ## Direct model entrypoint
 
 Run the model stages from the project root with a Python script:
@@ -89,6 +93,40 @@ from one model are not counted as independent trained models. Columns give
 available counts, means, and sample standard deviations. Standard deviation is
 blank with one seed; undefined metrics remain absent. Choose a fresh
 `--destination` to generate another summary without overwriting one.
+
+## QM9 and ZINC250k
+
+From the project root, install the optional RDKit dependency with
+`python -m pip install -e ".[molecules]"`. The [main README](../README.md#prepare-qm9-and-zinc250k)
+has the download commands and graph counts. To use an existing GDSS checkout
+beside this repository, run the following offline commands instead.
+
+```bash
+python scripts/run_af4_flow.py prepare --config configs/datasets/qm9.yaml --input ../GDSS/data/qm9.csv
+python scripts/run_af4_flow.py prepare --config configs/datasets/zinc.yaml --input ../GDSS/data/zinc250k.csv
+```
+
+The importer reads `SMILES1` for QM9 and `smiles` for ZINC250k. Place
+`valid_idx_qm9.json` or `valid_idx_zinc250k.json` beside the matching CSV.
+Checksums bind each index file to the pinned GDSS row order and tolerate
+Windows line endings. A different CSV or a reordered table fails verification.
+Invalid SMILES and disconnected graphs stop preparation. Single-heavy-atom
+exclusions are recorded in the NPZ metadata.
+
+The two prepared files can be passed directly to the AF4 loader. Each includes
+the original zero-based CSV row for every graph. For example, inspect the QM9
+metadata and the first five original test IDs with this command.
+
+```bash
+python - <<'PY'
+import json
+import numpy as np
+
+with np.load("data/af4/qm9.npz", allow_pickle=False) as data:
+    print(json.loads(str(data["metadata"])))
+    print(data["source_rows"][data["test_indices"][:5]])
+PY
+```
 
 ## Reconstructing lost numeric inputs
 

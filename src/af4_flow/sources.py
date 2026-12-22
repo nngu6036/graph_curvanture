@@ -37,6 +37,17 @@ def _degree_vector(degree: np.ndarray) -> np.ndarray:
     return vector
 
 
+def _component_edges(graph, component):
+    """Match subgraph.edges order without filtering every neighbor on each visit."""
+    seen = set()
+    edges = []
+    for u in graph.subgraph(component):
+        # All neighbors already belong to this connected component.
+        edges.extend((u, v) for v in graph.neighbors(u) if v not in seen)
+        seen.add(u)
+    return edges
+
+
 def _repair_connectivity(adjacency: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Join components by switching a nonbridge edge with another component edge.
 
@@ -44,14 +55,22 @@ def _repair_connectivity(adjacency: np.ndarray, rng: np.random.Generator) -> np.
     cyclic component. Removing its nonbridge edge keeps that component intact;
     two cross edges attach both sides of the other edge even if it is a bridge.
     """
+    if _connected(_adjacency_bits(adjacency)):
+        return adjacency
     graph = nx.from_numpy_array(adjacency)
-    while not nx.is_connected(graph):
+    # Every switch merges exactly two components. In a simple graph, bridges
+    # are precisely the one-edge biconnected components. One linear scan avoids
+    # constructing a chain decomposition on each separate subgraph view.
+    while True:
         components = [set(c) for c in nx.connected_components(graph)]
+        if len(components) == 1:
+            break
+        bridges = {frozenset(block[0]) for block in nx.biconnected_component_edges(graph)
+                   if len(block) == 1}
         cyclic = []
         for component in components:
-            subgraph = graph.subgraph(component)
-            bridges = {frozenset(edge) for edge in nx.bridges(subgraph)}
-            edges = [edge for edge in subgraph.edges if frozenset(edge) not in bridges]
+            edges = [edge for edge in _component_edges(graph, component)
+                     if frozenset(edge) not in bridges]
             if edges:
                 cyclic.append((component, edges))
         if not cyclic:
@@ -60,7 +79,7 @@ def _repair_connectivity(adjacency: np.ndarray, rng: np.random.Generator) -> np.
         others = [c for c in components if c != component]
         other = others[int(rng.integers(len(others)))]
         u, v = cycle_edges[int(rng.integers(len(cycle_edges)))]
-        other_edges = list(graph.subgraph(other).edges)
+        other_edges = _component_edges(graph, other)
         x, y = other_edges[int(rng.integers(len(other_edges)))]
         if rng.random() < 0.5:
             x, y = y, x
@@ -108,11 +127,35 @@ def degree_preserving_proposals(
     current = validate_adjacency(adjacency, connected=connected)
     if batch_size < 1 or proposal_attempts < 1:
         raise ValueError("batch_size and proposal_attempts must be positive")
+    proposals, attempts = _switch_batch(current, rng, batch_size, proposal_attempts, connected)
+    return [candidate for candidate, _ in proposals], attempts
+
+
+def _adjacency_bits(current):
+    """Bit i in a row indicates a neighbor at node i, at any graph size."""
+    return [int.from_bytes(row, "little") for row in np.packbits(current, axis=1, bitorder="little")]
+
+
+def _connected(rows):
+    """Check reachability on packed adjacency, avoiding per-proposal graph copies."""
+    reached = todo = 1  # node 0
+    full = (1 << len(rows)) - 1
+    while todo and reached != full:
+        bit = todo & -todo
+        new = rows[bit.bit_length() - 1] & ~reached
+        reached |= new
+        todo = (todo ^ bit) | new
+    return reached == full
+
+
+def _switch_batch(current, rng, batch_size, proposal_attempts, connected=True):
+    """Draw candidates together with their oriented removed edges, uv and xy."""
     edges = np.column_stack(np.nonzero(np.triu(current, k=1)))
     if len(edges) < 2:
         return [], 0
-    candidates: list[np.ndarray] = []
-    seen: set[bytes] = set()
+    candidates = []
+    rows = _adjacency_bits(current) if connected else None
+    seen = set()
     attempts = 0
     for _ in range(proposal_attempts):
         attempts += 1
@@ -121,20 +164,28 @@ def degree_preserving_proposals(
         x, y = (int(i) for i in edges[second])
         if len({u, v, x, y}) != 4:
             continue
-        if rng.random() < 0.5:
+        flipped = rng.random() < 0.5
+        if flipped:
             x, y = y, x
         if current[u, x] or current[v, y]:
             continue
+        # The deleted edge set and orientation identify the resulting graph.
+        key = (min(first, second), max(first, second), flipped)
+        if key in seen:
+            continue
+        if rows is not None:
+            trial = rows.copy()
+            trial[u] ^= (1 << v) | (1 << x)
+            trial[v] ^= (1 << u) | (1 << y)
+            trial[x] ^= (1 << y) | (1 << u)
+            trial[y] ^= (1 << x) | (1 << v)
+            if not _connected(trial):
+                continue
         candidate = current.copy()
         candidate[u, v] = candidate[v, u] = candidate[x, y] = candidate[y, x] = 0
         candidate[u, x] = candidate[x, u] = candidate[v, y] = candidate[y, v] = 1
-        key = candidate.tobytes()
-        if key in seen:
-            continue
-        if connected and not nx.is_connected(nx.from_numpy_array(candidate)):
-            continue
         seen.add(key)
-        candidates.append(candidate)
+        candidates.append((candidate, (u, v, x, y)))
         if len(candidates) >= batch_size:
             break
     return candidates, attempts

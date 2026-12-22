@@ -1,0 +1,13 @@
+extends: ../base.yaml
+dataset:
+  name: zinc
+  kind: gdss_molecules
+  input: data/raw/gdss/zinc250k.csv
+  path: data/af4/zinc.npz
+  count: 249455
+  min_nodes: 6
+  max_nodes: 38
+  split_seed: 42
+  validation_count: 1000
+experiment:
+  name: zinc250k_af4

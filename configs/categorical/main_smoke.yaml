@@ -1,0 +1,30 @@
+# One synthetic fixture for testing all six variants and frozen-sample scoring.
+kind: categorical_suite
+purpose: main
+required_pilot: configs/categorical/pilot_smoke.yaml
+datasets: [configs/categorical/smoke.yaml]
+variants: [A1, A2, B1, B2, C1, C2]
+flow: selected
+seeds: [7]
+overrides:
+  model:
+    hidden: 8
+    layers: 1
+  categorical:
+    profile_epochs: 1
+  training:
+    epochs: 1
+    batch_size: 2
+    device: cpu
+    validation_times: 1
+  source:
+    iterations: 1
+    batch_size: 2
+    proposal_attempts: 32
+  alignment:
+    max_iterations: 2
+    refinement_steps: 0
+    restarts: 0
+  generation:
+    count: 4
+    steps: 4

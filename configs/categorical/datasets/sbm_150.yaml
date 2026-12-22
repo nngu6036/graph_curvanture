@@ -1,0 +1,16 @@
+extends: ../base.yaml
+dataset:
+  kind: categorical_sbm
+  name: sbm_150
+  path: data/af4/categorical/sbm_150.npz
+  num_nodes: 150
+  count: 1000
+  seed: 44
+  split_seed: 1236
+  expected_degree: 8
+  within_fraction: 0.8
+  role_flip: 0.1
+  equal_type_probability: 0.8
+  different_type_probability: 0.2
+experiment:
+  name: sbm_150

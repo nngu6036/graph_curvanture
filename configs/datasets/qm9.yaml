@@ -1,0 +1,14 @@
+extends: ../base.yaml
+dataset:
+  name: qm9
+  kind: gdss_molecules
+  input: data/raw/gdss/qm9.csv
+  path: data/af4/qm9.npz
+  # The first three GDSS rows have no heavy-atom edge.
+  count: 133882
+  min_nodes: 2
+  max_nodes: 9
+  split_seed: 42
+  validation_count: 1000
+experiment:
+  name: qm9_af4
