@@ -9,7 +9,7 @@ python scripts/train_model.py --dataset community --seed 101 --config configs/pi
 python scripts/generate_evaluate.py --dataset community --seed 101 --config configs/pipeline/generation.yaml
 ```
 
-Training uses measured curvature from the training targets for guided rewiring. Generation uses the saved degree-to-curvature MLP. Choose `flow: continuous` in both train and generation YAML files to train a second flow on the same sources. The default output directory is `outputs/pipeline/`.
+Training uses measured curvature from the training targets for guided rewiring. Generation uses the saved degree-to-curvature MLP. Add `--flow continuous` to the training and generation commands to run a second flow on the same sources. The flag overrides the YAML setting for that command. The default output directory is `outputs/pipeline/`.
 
 For the separate [532-fit publication study](docs/study.md), use `--study`. It compares C4 with continuous and discrete flow matching against EDGE and DiGress on eight unlabelled datasets. The QM9 appendix crosses B2 and C2 with both flows. Preview the matrix with `python scripts/study.py plan`. The [cluster launcher](docs/study.md#cluster-execution) uses the settings in [study.yaml](configs/paper/study.yaml).
 

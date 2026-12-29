@@ -23,7 +23,7 @@ from af4_flow.pipeline import device_for
 from scripts.categorical_suite import hash_json, read_json
 from scripts.paper_experiments import score_draws
 from scripts.run_poc import _fit, _sample
-from scripts.study_plan import archive_record, atomic_json
+from scripts.study_plan import FLOW_LABELS, archive_record, atomic_json
 
 CONFIGS = ROOT / "configs" / "pipeline"
 STAGES = {
@@ -330,7 +330,9 @@ def execute(stage, args):
     prepared, key, sources, models = _context(args, opts)
     if stage == "sources":
         return _construct(args, opts, prepared, key, sources, models)
-    if opts["flow"] not in ("continuous", "discrete"):
+    if args.flow is not None:
+        opts["flow"] = args.flow
+    if opts["flow"] not in FLOW_LABELS:
         raise ValueError("Choose continuous or discrete flow")
     cfg, bank = _load_sources(args, prepared, key, sources, models)
     key["flow"] = opts["flow"]
@@ -371,6 +373,10 @@ def main(stage, description, argv=None):
     else:
         parser.add_argument("--seed", type=int, help="Model seed, default 101")
         parser.add_argument("--device", default="auto", help="auto, cpu, cuda or cuda:N")
+    if stage in ("train", "evaluate"):
+        parser.add_argument(
+            "--flow", choices=list(FLOW_LABELS), help="Override the flow selected in the YAML config"
+        )
     parser.add_argument(
         "--study", action="store_true", help="Use the full publication matrix. See --study --help"
     )

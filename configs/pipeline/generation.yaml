@@ -1,6 +1,6 @@
 policy: C4
 attributed_policy: B2
-flow: discrete  # must match train.yaml
+flow: discrete  # --flow overrides this default. Select the trained flow.
 split: test  # val or test
 generation:
   count: 1024

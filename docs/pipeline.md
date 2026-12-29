@@ -43,7 +43,16 @@ By default stage 2 saves one source per training graph. Set `sources_per_graph` 
 
 The trainer loads the saved graphs and frozen MLP. It performs degree-constrained Gromov–Wasserstein matching, then permutes targets into source node order. Attributed variants use fused GW with node-category costs. The training log includes sampled permutations and alignment diagnostics.
 
-Choose `flow: discrete` or `flow: continuous` in both training and generation configs. Both flows can use the same stage 2 files. Train each flow once with stage 3 before generating with it. The standalone defaults are 100 epochs for unlabelled graphs and 200 for attributed graphs. To change the training duration, override `training.epochs`. Rerun an interrupted fit with the same settings and device to resume at the last saved epoch.
+Use the same `--flow continuous` or `--flow discrete` flag for training and generation. The flag overrides the YAML choice for that command. If omitted, each script uses its YAML setting, which defaults to discrete. Both flows can reuse the same stage 2 files.
+
+For example, after preparing Grid and constructing its sources for seed 101, run continuous flow matching with these commands.
+
+```bash
+python scripts/train_model.py --dataset grid --seed 101 --flow continuous
+python scripts/generate_evaluate.py --dataset grid --seed 101 --flow continuous
+```
+
+Train each flow once before generating with it. The standalone defaults are 100 epochs for unlabelled graphs and 200 for attributed graphs. To change the training duration, override `training.epochs`. Rerun an interrupted fit with the same settings and device to resume at the last saved epoch.
 
 ### 4. Generate and evaluate
 

@@ -14,7 +14,7 @@ from af4_flow.models import ProfilePredictor
 from scripts import graph_pipeline as pipeline
 
 
-def command(root, stage, settings=None, *, name="community", seed=101):
+def command(root, stage, settings=None, *, name="community", seed=101, flow=None):
     args = ["--dataset", name, "--output", str(root)]
     if stage != "prepare":
         args.extend(["--device", "cpu"])
@@ -24,6 +24,8 @@ def command(root, stage, settings=None, *, name="community", seed=101):
         path = root / (stage + ".yaml")
         path.write_text(yaml.safe_dump(settings), encoding="utf8")
         args.extend(["--config", str(path)])
+    if flow is not None:
+        args.extend(["--flow", flow])
     pipeline.main(stage, "test", args)
 
 
@@ -91,7 +93,8 @@ def test_training_source_uses_exact_target_profile(tmp_path, monkeypatch, policy
             assert not any(row["profile_scored"] for row in diagnostics.values())
 
 
-def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch):
+@pytest.mark.parametrize("use_cli", [False, True], ids=["yaml", "cli-overrides-yaml"])
+def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch, use_cli):
     targets = prepare(tmp_path)
     command(tmp_path, "sources", construction(), seed=41)
     model = tmp_path / "models/community/C4/seed41"
@@ -102,14 +105,16 @@ def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch)
     mlp.load_state_dict(weights)
     hashes = []
     for flow in ("continuous", "discrete"):
+        cli_flow = flow if use_cli else None
+        yaml_flow = ("discrete" if flow == "continuous" else "continuous") if use_cli else flow
         settings = dict(
-            flow=flow, training=dict(epochs=2, batch_size=2), model=dict(hidden=8, layers=1)
+            flow=yaml_flow, training=dict(epochs=2, batch_size=2), model=dict(hidden=8, layers=1)
         )
         with monkeypatch.context() as mp:
             mp.setattr(
                 categorical, "build_source", lambda *a, **k: pytest.fail("Must load saved source")
             )
-            command(tmp_path, "train", settings, seed=41)
+            command(tmp_path, "train", settings, seed=41, flow=cli_flow)
         dest = model / flow
         assert (
             json.loads((dest / "training_pairs.jsonl").read_text().splitlines()[0])["alignment"][
@@ -124,11 +129,11 @@ def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch)
         for k in weights:
             torch.testing.assert_close(checkpoint["profile_state"][k], weights[k], rtol=0, atol=0)
         hashes.append(json.loads((dest / "manifest.json").read_text())["pair_sha256"])
-        gen = dict(flow=flow, generation=dict(count=4, steps=3))
+        gen = dict(flow=yaml_flow, generation=dict(count=4, steps=3))
         with monkeypatch.context() as mp:
             mp.setattr(pipeline, "_fit", lambda *a, **k: pytest.fail("Unexpected model training"))
-            command(tmp_path, "evaluate", gen, seed=41)
-            command(tmp_path, "evaluate", gen, seed=41)
+            command(tmp_path, "evaluate", gen, seed=41, flow=cli_flow)
+            command(tmp_path, "evaluate", gen, seed=41, flow=cli_flow)
         samples = next((tmp_path / "samples/community/C4/seed41" / flow).glob("*/samples.npz"))
         metrics = json.loads((samples.parent / "metrics_test.json").read_text())
         assert metrics["checkpoint_sha256"] == file_hash(dest / "best.pt")
@@ -153,9 +158,9 @@ def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch)
     with predictor.open("ab") as file:
         file.write(b"tampered")
     with pytest.raises(SystemExit):
-        command(tmp_path, "evaluate", gen, seed=41)
+        command(tmp_path, "evaluate", gen, seed=41, flow=cli_flow)
     with pytest.raises(SystemExit):
-        command(tmp_path, "train", settings, seed=41)
+        command(tmp_path, "train", settings, seed=41, flow=cli_flow)
 
 
 def test_dataset_config_and_attributed_pipeline(tmp_path):
