@@ -1,5 +1,54 @@
 # AF4-guided sources for graph flow matching
 
+## Grid end to end
+
+Run from the repository root. For a new Python 3.11 environment, install the package once with `python -m pip install -e .`.
+
+### Run seeds 101–105 with both flows
+
+Paste this loop into Bash or Git Bash. It prepares Grid once and shares each seed’s C4 sources and curvature MLP between the two flows. The loop stops if a command fails.
+
+```bash
+(
+  set -e
+  python scripts/prepare_dataset.py --dataset grid
+
+  for seed in 101 102 103 104 105; do
+    python scripts/construct_sources.py --dataset grid --seed "$seed"
+
+    for flow in discrete continuous; do
+      python scripts/train_model.py --dataset grid --seed "$seed" --flow "$flow"
+      python scripts/generate_evaluate.py --dataset grid --seed "$seed" --flow "$flow"
+    done
+  done
+)
+```
+
+The [pipeline defaults](configs/pipeline/) give 10 fits of 100 epochs each, with 1,024 samples per fit and 10,240 samples in total.
+
+The default checkpoint and sample paths are
+
+- `outputs/pipeline/models/grid/C4/seed<SEED>/<FLOW>/best.pt`
+- `outputs/pipeline/samples/grid/C4/seed<SEED>/<FLOW>/test-<HASH>/samples.npz`
+- `outputs/pipeline/samples/grid/C4/seed<SEED>/<FLOW>/test-<HASH>/metrics_test.json`
+
+### Run one Grid seed step by step
+
+These commands run just the seed 101 portion of the loop. Use them independently to run or resume individual stages.
+
+```bash
+python scripts/prepare_dataset.py --dataset grid
+python scripts/construct_sources.py --dataset grid --seed 101
+
+python scripts/train_model.py --dataset grid --seed 101 --flow discrete
+python scripts/generate_evaluate.py --dataset grid --seed 101 --flow discrete
+
+python scripts/train_model.py --dataset grid --seed 101 --flow continuous
+python scripts/generate_evaluate.py --dataset grid --seed 101 --flow continuous
+```
+
+## Other datasets and experiments
+
 Start with [one dataset and one model](docs/pipeline.md). Run the four scripts from the repository root. The example uses C4, discrete flow matching and seed 101. Omitting `--config` selects the same defaults.
 
 ```bash

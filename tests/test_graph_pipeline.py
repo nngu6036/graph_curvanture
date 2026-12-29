@@ -135,6 +135,15 @@ def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch,
             command(tmp_path, "evaluate", gen, seed=41, flow=cli_flow)
             command(tmp_path, "evaluate", gen, seed=41, flow=cli_flow)
         samples = next((tmp_path / "samples/community/C4/seed41" / flow).glob("*/samples.npz"))
+        gen_info = json.loads((samples.parent / "manifest.json").read_text())["generation"]
+        old_method = "euler" if flow == "continuous" else "categorical"
+        legacy = pipeline.hash_json(dict(count=4, steps=3, method=old_method))[:12]
+        if flow == "continuous":
+            assert gen_info["edge_projection"] == "binary_simplex_v1"
+            assert samples.parent.name != f"test-{legacy}"
+        else:
+            assert "edge_projection" not in gen_info
+            assert samples.parent.name == f"test-{legacy}"
         metrics = json.loads((samples.parent / "metrics_test.json").read_text())
         assert metrics["checkpoint_sha256"] == file_hash(dest / "best.pt")
         assert sha == metrics["predictor_file_sha256"] == file_hash(predictor)
@@ -161,6 +170,27 @@ def test_shared_estimator_two_flows_and_generation_guards(tmp_path, monkeypatch,
         command(tmp_path, "evaluate", gen, seed=41, flow=cli_flow)
     with pytest.raises(SystemExit):
         command(tmp_path, "train", settings, seed=41, flow=cli_flow)
+
+
+def test_nonfinite_continuous_checkpoint_and_draw_diagnostics(tmp_path, monkeypatch):
+    prepare(tmp_path)
+    command(tmp_path, "sources", construction())
+    settings = dict(training=dict(epochs=1), model=dict(hidden=8, layers=1))
+    command(tmp_path, "train", settings, flow="continuous")
+    path = tmp_path / "models/community/C4/seed101/continuous/best.pt"
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    state["model_state"]["embed.0.weight"][0, 0] = torch.nan
+    with pytest.raises(FloatingPointError, match="Nonfinite checkpoint tensor model_state.embed"):
+        pipeline.cp._restore(state, "cpu")
+
+    def broken_forward(self, state, t, degrees):
+        return state[0], torch.full_like(state[1], float("inf"))
+
+    monkeypatch.setattr(pipeline.cp.GraphFlow, "forward", broken_forward)
+    message = r"euler step 1/3 .*community C4 continuous/euler seed=101 .*sample=0 .*index=\d+ n=\d+"
+    with pytest.raises(FloatingPointError, match=message):
+        command(tmp_path, "evaluate", dict(generation=dict(count=2, steps=3)), flow="continuous")
+    assert not list((tmp_path / "samples").rglob("samples.npz"))
 
 
 def test_dataset_config_and_attributed_pipeline(tmp_path):

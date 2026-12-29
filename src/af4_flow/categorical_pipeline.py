@@ -83,6 +83,15 @@ def _method(flow, method):
     return method
 
 
+def sampling_settings(cfg, settings):
+    """Identify the inference algorithm without changing saved training configs."""
+    flow = cfg["categorical"]["flow"]
+    gen = dict(settings, method=_method(flow, settings["method"]))
+    if flow == "continuous" and cfg["dataset"]["kind"] == "unlabelled":
+        gen["edge_projection"] = "binary_simplex_v1"
+    return gen
+
+
 def validated(config):
     cfg = deepcopy(config)
     spec = cfg["categorical"]
@@ -538,6 +547,10 @@ def _train(cfg, run, resume):
 
 def _restore(state, device):
     cfg = validated(state["config"])
+    for component in ("profile_state", "model_state"):
+        for name, value in state[component].items():
+            if not torch.isfinite(value).all():
+                raise FloatingPointError(f"Nonfinite checkpoint tensor {component}.{name}")
     predictor = ProfilePredictor(cfg["categorical"].get("profile_hidden", cfg["model"]["hidden"])).to(device)
     network = make_network(cfg, len(state["node_vocab"]), len(state["edge_vocab"]), device)
     predictor.load_state_dict(state["profile_state"])
@@ -581,9 +594,8 @@ def _degree_draws(state, gen):
 def _generate(state, checkpoint, dest, overrides, device):
     cfg, predictor, model = _restore(state, device)
     spec = cfg["categorical"]
-    gen = {**cfg["generation"], **(overrides or {})}
+    gen = sampling_settings(cfg, {**cfg["generation"], **(overrides or {})})
     flow = spec["flow"]
-    gen["method"] = _method(flow, gen["method"])
     draws = _degree_draws(state, gen)
     count, steps, seed = len(draws), int(gen["steps"]), int(gen["seed"])
     if min(count, steps) < 1:
@@ -616,13 +628,23 @@ def _generate(state, checkpoint, dest, overrides, device):
             start = perf_counter()
             n = len(d)
             degree = tensor(d, device)
+            context = (
+                f"{cfg['dataset']['name']} {spec['variant']} {flow}/{gen['method']} "
+                f"seed={cfg['training']['seed']} generation_seed={seed} sample={i} "
+                f"training_degree_graph_index={int(ids[idx])} n={n}"
+            )
             pred = predictor(degree).cpu().numpy()
+            if not np.isfinite(pred).all():
+                raise FloatingPointError(f"Nonfinite curvature prediction for {context}")
             x0, e0, info, hh = cat.build_source(
                 d, pred, state["priors"], cfg, stage_seed(seed, i, 31), return_hh=True
             )
             initial = encode(x0, e0, model.n_types, model.e_types, device)
             generator = torch.Generator(device=device).manual_seed(stage_seed(seed, i, 32))
-            (x, e), calls = sample(model, initial, degree, steps, flow, gen["method"], generator)
+            try:
+                (x, e), calls = sample(model, initial, degree, steps, flow, gen["method"], generator)
+            except FloatingPointError as error:
+                raise FloatingPointError(f"{error} for {context}") from error
             synchronize(device)
             seconds = perf_counter() - start + draw_seconds
             elapsed += seconds

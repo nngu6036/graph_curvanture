@@ -117,7 +117,7 @@ Use the same device setting when resuming. Each job has a separate directory and
 
 ## Training and selection
 
-C4 is the main model. The controlled ablation includes all five discrete policies and C3 and C4 with continuous flow. Continuous flow regresses edge velocities and uses Euler integration. Unlabelled node features remain fixed. Discrete flow uses categorical transitions. Both use 32 network evaluations per sample. The unlabelled model uses width 64, three layers, batch size 8, Adam at 0.001, gradient clipping at 10 and ten profile epochs. All rewiring policies share 20 rounds, up to eight proposals from 256 attempts per round and temperature 0.1. HH skips rewiring. Binary alignment turns off curvature and category penalties.
+C4 is the main model. The controlled ablation includes all five discrete policies and C3 and C4 with continuous flow. For unlabelled graphs, continuous flow regresses edge velocities and projects each Euler update onto the [binary probability simplex](pipeline.md#4-generate-and-evaluate). Node features remain fixed. Discrete flow uses categorical transitions. Both use 32 network evaluations per sample. The unlabelled model uses width 64, three layers, batch size 8, Adam at 0.001, gradient clipping at 10 and ten profile epochs. All rewiring policies share 20 rounds, up to eight proposals from 256 attempts per round and temperature 0.1. HH skips rewiring. Binary alignment turns off curvature and category penalties.
 
 | Dataset | Train | Validation | Test | Supported test rows | AF4 checkpoint epochs |
 |---|---:|---:|---:|---:|---|

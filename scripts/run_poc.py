@@ -17,7 +17,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from af4_flow.categorical_data import load_dataset, prepare_dataset
 from af4_flow.categorical_evaluation import _read_samples
-from af4_flow.categorical_pipeline import index_hash, subset, thread_budget, validated
+from af4_flow.categorical_pipeline import (
+    index_hash, sampling_settings, subset, thread_budget, validated,
+)
 from af4_flow.config import file_hash, load_config, write_json
 from af4_flow.pipeline import generate, train
 from af4_flow.poc_metrics import molecular_backends, molecular_scores, synthetic_scores
@@ -63,6 +65,7 @@ def _fit(cfg, directory, resume):
 
 
 def _sample(cfg, directory, checkpoint, fit, *, overrides=None):
+    expected = sampling_settings(cfg, {**cfg["generation"], **(overrides or {})})
     if not directory.exists():
         # A stopped sampler should never look like a finished generation.
         with tempfile.TemporaryDirectory(dir=directory.parent) as temporary:
@@ -75,7 +78,7 @@ def _sample(cfg, directory, checkpoint, fit, *, overrides=None):
         manifest["checkpoint_sha256"] != fit["checkpoint_sha256"]
         or manifest["dataset_sha256"] != fit["dataset_sha256"]
         or manifest["samples_sha256"] != file_hash(samples)
-        or manifest["generation"] != {**cfg["generation"], **(overrides or {})}
+        or manifest["generation"] != expected
     ):
         raise ValueError(f"Generation artifacts do not match {directory}. Use a new --output-root.")
     return samples, manifest

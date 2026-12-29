@@ -290,7 +290,7 @@ def _evaluate(args, opts, cfg, key, bank, folder):
     gen = dict(opts["generation"])
     if set(gen) - {"count", "steps", "method", "seed"}:
         raise ValueError("Generation accepts count, steps, method and optional sampling seed")
-    gen["method"] = cp._method(key["flow"], gen["method"])
+    gen = cp.sampling_settings(config, gen)
     config["generation"].update(gen)
     if any(type(gen[k]) is not int or gen[k] < 1 for k in ("count", "steps")):
         raise ValueError("Samples and steps must be positive integers")

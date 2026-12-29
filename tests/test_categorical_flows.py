@@ -84,6 +84,50 @@ def test_oracle_sampling(flow, method, nfe):
         np.testing.assert_array_equal(actual, truth)
 
 
+@pytest.mark.parametrize("method,nfe", [("euler", 32), ("heun", 64)])
+def test_binary_continuous_rollout_stays_on_simplex(method, nfe):
+    src = encode(np.zeros(3), np.zeros((3, 3)), 1, 2, "cpu")
+    seen = []
+
+    def unstable(state, t, degrees):
+        x, pairs = state
+        seen.append(pairs)
+        # Quadratic feedback explodes without projection. The second pair has
+        # only a common offset, and the third should move smoothly to p=0.75.
+        v = 32 * (pairs[0, 1] + 1).square()
+        return x, torch.tensor([[v, 3 * v], [2, 2], [0, 1.5]])
+
+    unstable.node_head = None
+    (nodes, a), calls = sample(unstable, src, torch.ones(3), 32, "continuous", method)
+    assert calls == len(seen) == nfe
+    states = torch.stack(seen)
+    assert torch.isfinite(states).all() and states.min() >= 0 and states.max() <= 1
+    torch.testing.assert_close(states.sum(-1), torch.ones(nfe, 3))
+    torch.testing.assert_close(states[1, :, 1], torch.tensor([1.0, 0.0, 0.75 / 32]))
+    assert not nodes.any()
+    np.testing.assert_array_equal(a, [[0, 1, 0], [1, 0, 1], [0, 1, 0]])
+
+
+@pytest.mark.parametrize(
+    "method,stage,bad",
+    [("euler", "predictor", float("inf")), ("heun", "corrector", float("nan"))],
+)
+def test_binary_projection_rejects_nonfinite_velocities(method, stage, bad):
+    src = encode(np.zeros(2), np.zeros((2, 2)), 1, 2, "cpu")
+    calls = []
+
+    def invalid(state, t, degrees):
+        calls.append(t)
+        velocity = torch.zeros_like(state[1])
+        if len(calls) == (2 if method == "euler" else 4):
+            velocity[0, 1] = bad
+        return state[0], velocity
+
+    invalid.node_head = None
+    with pytest.raises(FloatingPointError, match=rf"{method} step 2/4 .*{stage}"):
+        sample(invalid, src, torch.ones(2), 4, "continuous", method)
+
+
 def test_joint_permutation_and_chunking():
     net = GraphFlow(3, 3, hidden=12, layers=2, pair_chunk=2).eval()
     d = torch.full((4,), 2.0)

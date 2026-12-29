@@ -131,11 +131,25 @@ def jump_step(current, logits, probability, generator=None):
     return torch.zeros_like(current).scatter_(1, indices, 1)
 
 
+def _project_binary(state, method, step, steps, stage):
+    """Project each (absent, present) pair onto the line segment (1-p, p)."""
+    nodes, pairs = state
+    # Reject invalid model output before clamping, which would hide infinities.
+    if not torch.isfinite(pairs).all():
+        raise FloatingPointError(
+            f"Nonfinite edge state at {method} step {step}/{steps} ({stage})"
+        )
+    # Euclidean projection. Scale before subtracting to avoid overflow.
+    present = (0.5 + (0.5 * pairs[:, 1] - 0.5 * pairs[:, 0])).clamp_(0, 1)
+    return nodes, torch.stack((1 - present, present), dim=1)
+
+
 @torch.no_grad()
 def sample(model, source, degrees, steps, flow, method, generator=None):
     allowed = {"continuous": ("euler", "heun"), "discrete": ("categorical",)}
     if steps < 1 or method not in allowed.get(flow, ()):
         raise ValueError(f"Invalid sampler {method} or steps {steps} for {flow}")
+    binary = getattr(model, "node_head", True) is None
     state, calls = source, 0
     for k in range(steps):
         predictions = _predict(model, state, k / steps, degrees, flow)
@@ -148,12 +162,18 @@ def sample(model, source, degrees, steps, flow, method, generator=None):
             )
         else:
             proposal = tuple(z + v / steps for z, v in zip(state, predictions))
+            # The binary bridge stays on the simplex. Off it, the adjacency
+            # fed back into message passing and A @ A can grow without bound.
+            if binary:
+                proposal = _project_binary(proposal, method, k + 1, steps, "predictor")
             if method == "heun":
                 corrected = _predict(model, proposal, (k + 1) / steps, degrees, flow)
                 calls += 1
                 proposal = tuple(
                     z + (v + u) / (2 * steps) for z, v, u in zip(state, predictions, corrected)
                 )
+                if binary:
+                    proposal = _project_binary(proposal, method, k + 1, steps, "corrector")
             state = proposal
     if not all(torch.isfinite(z).all() for z in state):
         raise FloatingPointError("Nonfinite flow sample")

@@ -60,6 +60,10 @@ Generation verifies the dataset, seed, policy, flow, model and MLP identities. I
 
 The sampler draws degree sequences from the training bank and predicts their curvature profiles. Reference graphs enter only during scoring. The defaults are 1,024 unlabelled graphs or 10,000 attributed graphs and 32 network evaluations per sample. The discrete sampler uses categorical transitions and the continuous sampler uses Euler steps. Set `generation.count`, `generation.steps` or `generation.seed` to change sampling independently of the model seed. Use `split: val` for development and `split: test` for final metrics.
 
+For continuous flow on unlabelled graphs, each Euler step projects the two edge values onto the probability simplex. For an updated pair `(absent, present)`, set `p = clip((1 + present - absent) / 2, 0, 1)` and feed `(1 - p, p)` into the next step. Heun also projects its intermediate prediction before evaluating the corrector. Node features remain fixed. This bounds the adjacency used in message passing without forcing a particular degree sequence or adding network calls.
+
+If an earlier run stopped with `Nonfinite flow sample`, rerun stage 4 with the same checkpoint. The manifest records `generation.edge_projection: binary_simplex_v1` and the standalone script uses a separate sample folder. Regenerate all continuous unlabelled runs being compared with this solver. Invalid checkpoint tensors or nonfinite predictions stop generation. The error identifies the tensor or the affected draw, including the integration step for invalid edge updates.
+
 The script first saves the draws, then scores source and generated graphs. Structural metrics include degree, clustering, spectral and orbit MMD, connectivity and size error. The QM9 test run also reports validity, radical-free validity, uniqueness, novelty, NSPDK and FCD. The molecular validation shortcut reports the two validity rates. Repeating stage 4 with the same settings verifies the existing samples and recomputes the metrics.
 
 ## Output files
