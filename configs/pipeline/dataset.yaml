@@ -1,0 +1,6 @@
+# Prepare the named dataset using its existing benchmark definition.
+# Reuse a verified archive under data/af4 when available.
+reuse_archive: true
+# Optional raw input path or settings for a categorical dataset.
+dataset: {}
+# archive: path/to/prepared.npz

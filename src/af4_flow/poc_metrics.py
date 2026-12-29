@@ -23,8 +23,9 @@ def synthetic_scores(groups, conditions, data, train_ids, reference_ids):
         result["orbit_mmd2"] = gaussian_mmd2(features, reference, bandwidth=30.0)
         result["orbit_bandwidth"] = 30.0
         result["orbit_descriptor"] = "15 connected induced orbits, 2–4 vertices, mean per node"
-        for key in ("degree", "clustering", "orbit"):
+        for key in ("degree", "clustering", "spectral", "orbit"):
             result[key + "_mmd"] = math.sqrt(result[key + "_mmd2"])
+        result["avg_mmd"] = sum(result[k + "_mmd"] for k in ("degree", "clustering", "spectral")) / 3
     return results
 
 
@@ -75,6 +76,7 @@ def molecular_fractions(rows, train_smiles):
         novel_count=len(novel),
         invalid_reasons=dict(failures),
         validity=len(valid) / len(rows),
+        radical_free_validity=(len(valid) - radicals) / len(rows),
         uniqueness=len(unique) / len(valid) if valid else None,
         novelty=len(novel) / len(unique) if unique else None,
         valid_radical_count=radicals,
@@ -95,7 +97,7 @@ def molecular_backends():
     return Chem, vectorize, FCD
 
 
-def _nspdk_mean(smiles, Chem, vectorize):
+def _nspdk_batch(smiles, Chem, vectorize):
     # Integer labels avoid Python's randomized string hashing inside EDeN.
     # Bond IDs occupy a separate range and preserve the aromatic category.
     graphs = []
@@ -112,7 +114,15 @@ def _nspdk_mean(smiles, Chem, vectorize):
     features = vectorize(graphs, complexity=4, discrete=True, nbits=16)
     if features.shape[0] != len(smiles):
         raise ValueError("NSPDK feature extraction lost samples")
-    return np.asarray(features.mean(axis=0)).ravel()
+    return np.asarray(features.sum(axis=0)).ravel()
+
+
+def _nspdk_mean(smiles, Chem, vectorize):
+    # A full ZINC reference has 24,887 graphs. Stream sparse feature
+    # batches and weight every molecule equally, including duplicates.
+    total = sum(_nspdk_batch(smiles[i : i + 512], Chem, vectorize)
+                for i in range(0, len(smiles), 512))
+    return total / len(smiles)
 
 
 def distribution_scores(populations, reference):
@@ -147,7 +157,7 @@ def molecular_scores(groups, data, train_ids, reference_ids):
         rows = molecule_rows(((data.nodes[i], data.edges[i]) for i in ids), data)
         values = valid_smiles(rows)
         if len(values) != len(ids):
-            raise ValueError("Every QM9 training and reference graph must decode successfully")
+            raise ValueError("Every training and reference molecule must decode successfully")
         return values
 
     train = set(decode_known(train_ids))

@@ -32,17 +32,19 @@ def decode(state):
 class GraphFlow(nn.Module):
     """Equivariant node updates with a separate message channel per edge type."""
 
-    def __init__(self, n_types, e_types, hidden=64, layers=3, pair_chunk=4096):
+    def __init__(self, n_types, e_types, hidden=64, layers=3, pair_chunk=4096, *, pair_only=False):
         super().__init__()
         if min(n_types, e_types - 1, hidden, layers, pair_chunk) < 1:
             raise ValueError("Empty vocabulary, layer or pair chunk")
+        if pair_only and (n_types, e_types) != (1, 2):
+            raise ValueError("Binary flow requires one constant node class and two pair classes")
         self.n_types, self.e_types, self.chunk = n_types, e_types, pair_chunk
         self.embed = mlp(n_types + 3, hidden, hidden)
         self.layers = nn.ModuleList(
             nn.Sequential(mlp(hidden * e_types, hidden, hidden), nn.LayerNorm(hidden))
             for _ in range(layers)
         )
-        self.node_head = mlp(hidden, hidden, n_types)
+        self.node_head = None if pair_only else mlp(hidden, hidden, n_types)
         self.pair_head = mlp(2 * hidden + e_types + 2, hidden, e_types)
 
     def _pairs(self, h, i, j, pair):
@@ -76,7 +78,8 @@ class GraphFlow(nn.Module):
             else:
                 out = self._pairs(h, ii, jj, block)
             outputs.append(out)
-        return self.node_head(h), torch.cat(outputs)
+        # A singleton class stays constant and has identically zero cross-entropy.
+        return (x if self.node_head is None else self.node_head(h)), torch.cat(outputs)
 
 
 def bridge(source, target, t, flow, generator=None):
@@ -86,15 +89,25 @@ def bridge(source, target, t, flow, generator=None):
         return tuple(torch.lerp(a, b, t) for a, b in zip(source, target))
     if flow == "discrete":
         return tuple(
+            a if a.shape[-1] == 1 else
             torch.where(torch.rand((len(a), 1), device=a.device, generator=generator) < t, b, a)
             for a, b in zip(source, target)
         )
     raise ValueError(f"Unknown flow {flow}")
 
 
+def _predict(model, state, t, degrees, flow):
+    nodes, edges = model(state, t, degrees)
+    # A pair-only model passes the constant node channel through. For an ODE
+    # that channel has zero velocity, including at the Heun correction step.
+    if flow == "continuous" and getattr(model, "node_head", True) is None:
+        nodes = torch.zeros_like(nodes)
+    return nodes, edges
+
+
 def flow_losses(model, source, target, degrees, t, flow, generator=None, *, include_present=False):
     state = bridge(source, target, t, flow, generator)
-    predictions = model(state, t, degrees)
+    predictions = _predict(model, state, t, degrees, flow)
     if flow == "continuous":
         losses = tuple((v - (b - a)).square().sum(-1) for v, a, b in zip(predictions, source, target))
     else:
@@ -125,17 +138,18 @@ def sample(model, source, degrees, steps, flow, method, generator=None):
         raise ValueError(f"Invalid sampler {method} or steps {steps} for {flow}")
     state, calls = source, 0
     for k in range(steps):
-        predictions = model(state, k / steps, degrees)
+        predictions = _predict(model, state, k / steps, degrees, flow)
         calls += 1
         if flow == "discrete":
             # h/(1-t) = 1/(steps-k), exactly 1 for the last update.
             state = tuple(
-                jump_step(z, pred, 1 / (steps - k), generator) for z, pred in zip(state, predictions)
+                z if z.shape[-1] == 1 else jump_step(z, pred, 1 / (steps - k), generator)
+                for z, pred in zip(state, predictions)
             )
         else:
             proposal = tuple(z + v / steps for z, v in zip(state, predictions))
             if method == "heun":
-                corrected = model(proposal, (k + 1) / steps, degrees)
+                corrected = _predict(model, proposal, (k + 1) / steps, degrees, flow)
                 calls += 1
                 proposal = tuple(
                     z + (v + u) / (2 * steps) for z, v, u in zip(state, predictions, corrected)

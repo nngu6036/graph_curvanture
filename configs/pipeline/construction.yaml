@@ -1,0 +1,19 @@
+# One of HH, random, CF, C3, C4 for unlabelled graphs.
+policy: C4
+# QM9 and the other attributed datasets use B2 or C2.
+attributed_policy: B2
+seed: 101
+sources_per_graph: 1
+profile:
+  hidden: 64
+  epochs: 10
+  batch_size: 8
+  learning_rate: 0.001
+source:
+  iterations: 20
+  batch_size: 8
+  proposal_attempts: 256
+  temperature: 0.1
+  sparse_af4: true
+lambda_mix: 1.0
+trace_limit: 10

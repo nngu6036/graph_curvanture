@@ -1,6 +1,28 @@
 # AF4-guided sources for graph flow matching
 
-Train an AF4 graph generator with connected degree-preserving sources and optimal transport alignment. Use the original [Community-small workflow](#community-small-prepare-train-generate-and-evaluate) for binary topology or the [categorical graph workflow](#categorical-graphs) to generate node labels, edge types and topology together.
+Start with [one dataset and one model](docs/pipeline.md). Run the four scripts from the repository root. The example uses C4, discrete flow matching and seed 101. Omitting `--config` selects the same defaults.
+
+```bash
+python scripts/prepare_dataset.py --dataset community --config configs/pipeline/dataset.yaml
+python scripts/construct_sources.py --dataset community --config configs/pipeline/construction.yaml
+python scripts/train_model.py --dataset community --seed 101 --config configs/pipeline/train.yaml
+python scripts/generate_evaluate.py --dataset community --seed 101 --config configs/pipeline/generation.yaml
+```
+
+Training uses measured curvature from the training targets for guided rewiring. Generation uses the saved degree-to-curvature MLP. Choose `flow: continuous` in both train and generation YAML files to train a second flow on the same sources. The default output directory is `outputs/pipeline/`.
+
+For the separate [532-fit publication study](docs/study.md), use `--study`. It compares C4 with continuous and discrete flow matching against EDGE and DiGress on eight unlabelled datasets. The QM9 appendix crosses B2 and C2 with both flows. Preview the matrix with `python scripts/study.py plan`. The [cluster launcher](docs/study.md#cluster-execution) uses the settings in [study.yaml](configs/paper/study.yaml).
+
+The [earlier experiment and table guide](docs/paper.md) covers the previous three-seed results, diagnostics and attributed suite. The commands below reproduce the training diagnostics and fixed-degree validation comparison. Run them from the repository root after installing the dependencies.
+
+```bash
+python -m pip install -e ".[dev,poc]"
+python scripts/paper_experiments.py diagnostics --download
+python scripts/paper_experiments.py validation
+python scripts/paper_experiments.py tables
+```
+
+Open `outputs/paper/tables/tables.md` for the measured rows. Each panel also has a CSV and a LaTeX file. [Tables 2 and 3(a)](docs/paper.md#three-seed-generation) use separate three-seed training runs. The original [Community-small workflow](#community-small-prepare-train-generate-and-evaluate) implements the alternative continuous binary model in Appendix F.
 
 For the supervisor demonstration, start with the [single-seed POC](#single-seed-poc) and its [plan, results and metric definitions](docs/poc.md).
 
@@ -11,6 +33,9 @@ This project has been regenerated after the workspace files were deleted. See [d
 ```text
 src/af4_flow/
   curvature.py          exact AF4, including chorded four-cycles
+  benchmarks.py         Appendix A datasets and grouped splits
+  rewiring_diagnostics.py  training screens and degree coverage
+  paper_metrics.py      paired structure and fixed validation error
   sources.py            connected HH, legal switches, AF4 batch search
   alignment.py          degree-restricted GW, hard rounding, AF4 refinement
   models.py             degree-only predictor and equivariant velocity
@@ -42,6 +67,8 @@ configs/
 scripts/
   run_af4_flow.py        direct preparation/training/generation/evaluation entrypoint
   run_poc.py            prepare, fit, generate, evaluate and report both POC runs
+  paper_experiments.py  prepare benchmarks, run experiments and score saved fits
+  paper_tables.py       export Tables 1–6 from measured results
   rebuild_inputs.py     rebuild deleted numeric benchmark import files
   run_experiments.py    read-only plan by default; --execute launches
   summarize_results.py per-run CSV and seed-level mean/std

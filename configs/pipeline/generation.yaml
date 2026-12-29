@@ -1,0 +1,11 @@
+policy: C4
+attributed_policy: B2
+flow: discrete  # must match train.yaml
+split: test  # val or test
+generation:
+  count: 1024
+  steps: 32
+  method: auto  # categorical for discrete, Euler for continuous
+attributed:
+  generation:
+    count: 10000

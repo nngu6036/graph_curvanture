@@ -1,7 +1,7 @@
 """Training-time node alignment for the degree-compatible linear bridge.
 
-The GW solver uses the unregularized squared shortest-path loss in proposal
-equation (9). A conditional-gradient step solves its linear subproblem exactly
+The GW solver uses the unregularized squared shortest-path loss in
+equation (10). A conditional-gradient step solves its linear subproblem exactly
 with one Hungarian assignment per degree block. This is a local solver, not a
 certificate of globally optimal graph matching.
 """
@@ -183,26 +183,32 @@ def _hard_swap_deltas(source, target, curvature0, curvature1, permutation,
     """
     ix = np.ix_(permutation, permutation)
     aligned = target[ix].astype(float, copy=False)
-    af = curvature1[ix].astype(float)
-    a = csr_matrix(source, dtype=float)
-    f = csr_matrix(curvature0, dtype=float)
-    rows = -4*alpha*(a @ aligned.T)
     if beta:
         # Expand the common-edge square. AF4 vanishes on nonedges.
+        af = curvature1[ix].astype(float)
+        a = csr_matrix(source, dtype=float)
+        f = csr_matrix(curvature0, dtype=float)
+        rows = -4*alpha*(a @ aligned.T)
         rows += beta*(f.multiply(f) @ aligned.T + a @ (af**2).T - 2*(f @ af.T))
+        correction = -4*alpha + beta*(curvature0 - af)**2
+    else:
+        # Table 3(a) omits curvature. Dense BLAS also avoids converting
+        # dense collaboration graphs to sparse matrices for each swap.
+        rows = -4*alpha*(source @ aligned.T)
+        correction = -4*alpha
     if linear_cost is not None:
         rows += linear_cost[:, permutation] / len(permutation)
     delta = rows + rows.T - np.diag(rows)[:, None] - np.diag(rows)[None, :]
     # The i,j edge is unchanged by exchanging its endpoints. Both tentative
     # row matches incorrectly compared it to a diagonal entry.
-    delta += 2*source*aligned*(-4*alpha + beta*(curvature0 - af)**2)
+    delta += 2*source*aligned*correction
     return delta
 
 
 def _curvature(a):
     if not a.any():
         return np.zeros_like(a)
-    if len(a) >= 64 and a.sum() < len(a)**2 / 4:
+    if len(a) >= 64 and a.sum() <= 12 * len(a):
         return SparseAF4(a).matrix()
     return af4_matrix(a)
 
@@ -239,7 +245,7 @@ def align_graphs(source: np.ndarray, target: np.ndarray, config: dict, rng: np.r
     """Align target into source order; ``permutation[i]`` is target's node for i.
 
     ``degree_gw_refine`` performs greedy same-degree target assignment swaps
-    using equation (10), always retaining an equal or better hard objective.
+    using equation (11), always retaining an equal or better hard objective.
     ``identity`` is the conventional-source control and permits unequal degrees
     and disconnected graphs; no finite shortest-path GW score is claimed for
     disconnected inputs.

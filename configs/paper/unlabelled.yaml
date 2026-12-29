@@ -1,0 +1,23 @@
+# Shared discrete binary settings. Dataset, policy, seed and draw count are
+# filled in by scripts/paper_experiments.py after connectivity filtering.
+extends: ../categorical/base.yaml
+dataset:
+  kind: unlabelled
+  split_seed: 1234
+categorical:
+  flow: discrete
+  variant: C4
+  profile_epochs: 10
+source:
+  sparse_af4: false
+alignment:
+  gamma: 0.0
+  beta: 0.0
+  restarts: 0
+training:
+  epochs: 100
+generation:
+  method: categorical
+  steps: 32
+experiment:
+  name: unlabelled

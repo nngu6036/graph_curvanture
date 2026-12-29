@@ -1,0 +1,31 @@
+\section{Dataset choice and limitations}
+\label{sec:discussion}
+\paragraph{Binary graphs.}
+Rectangular grids isolate the four-cycle term because the target has
+squares and no triangles. Measure square counts and grid isomorphism.
+Pair grids with IMDB-BINARY as a small clustered dataset, and use
+Community-small and Ego-small to check sensitivity to the number of
+legal switches. On planar targets report planarity directly. Profile
+search cost on dense COLLAB graphs before scaling up.
+
+\paragraph{Categorical graphs.}
+Use QM9 for chemical validity and Peptides as a sparse-cycle control.
+Compare A1 with C1 and B2 with C2 under matched sampling budgets.
+Our single-seed comparison against each model's own sources measures
+the changes made by sampling. It cannot isolate the contribution of
+AF4 to generation. Appendix~\ref{app:algorithms} describes the controls
+needed for that comparison.
+
+\paragraph{Limits of comparison.}
+Our training degree bank fixes size and excludes unseen degree
+sequences. CurvDiff samples sizes from a reference split and averages
+degree, clustering and spectral MMD \citep[Appendix E.4]{qi2026curvdiff}.
+Direct comparisons require common size and split protocols, kernels
+and sample counts. All results here use training or validation graphs.
+
+\section{Conclusion}
+AF4 distinguished alternatives on grids, and its predictions reduced
+source profile error on SBM-50 and QM9. Discrete sampling reduced
+clustering discrepancy on Community-small and SBM-50 while changing
+requested degrees. On Ego-small it often copied the source. These
+outcomes show why evaluation must include the starting graphs.

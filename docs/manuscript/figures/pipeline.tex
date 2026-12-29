@@ -1,0 +1,33 @@
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=Latex,
+ box/.style={draw=navy!62,fill=navy!5,rounded corners=2pt,
+  align=center,text width=2.15cm,minimum height=0.96cm,font=\small,inner sep=3pt},
+ source/.style={box,fill=rust!6,draw=rust!70},
+ model/.style={box,fill=sea!6,draw=sea!75},
+ arrow/.style={->,line width=.75pt,draw=navy},
+ reuse/.style={->,dashed,draw=sea,line width=.75pt}]
+\node[anchor=west,font=\small\bfseries,text=navy] at (-1.18,1.03) {Training};
+\node[box] (a) at (0,0) {Graph, degrees\\and AF4};
+\node[model] (b) at (2.83,0) {Fit predictor\\then freeze};
+\node[source] (c) at (5.66,0) {Build source\\from degrees};
+\node[box] (d) at (8.49,0) {Align target\\by GW or FGW};
+\node[model] (e) at (11.32,0) {Fit discrete\\flow};
+\draw[arrow] (a)--(b); \draw[arrow] (b)--(c); \draw[arrow] (c)--(d); \draw[arrow] (d)--(e);
+\draw[arrow] (a.north) -- ++(0,.18) -| (d.north);
+\node[anchor=west,font=\small\bfseries,text=navy] at (-1.18,-1.02) {Generation};
+\node[box] (f) at (0,-1.96) {Sample training\\degrees};
+\node[model] (g) at (2.83,-1.96) {Predict sorted\\AF4 profile};
+\node[source] (h) at (5.66,-1.96) {Build source\\from degrees};
+\node[model] (i) at (8.49,-1.96) {Sample discrete\\states};
+\node[box] (j) at (11.32,-1.96) {Mirror pairs\\and return};
+\draw[arrow] (f)--(g); \draw[arrow] (g)--(h); \draw[arrow] (h)--(i); \draw[arrow] (i)--(j);
+\draw[reuse] (b.south)--(g.north);
+\draw[reuse] (e.south) -- ++(0,-.45) -| (i.north);
+\end{tikzpicture}
+\caption{Discrete flow matching. Binary graphs use GW and predict edge
+presence. Categorical graphs use GW or FGW and predict node and edge
+types. Dashed arrows indicate model reuse. Only training needs an
+aligned target.}
+\label{fig:pipeline}
+\end{figure}

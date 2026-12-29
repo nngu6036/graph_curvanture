@@ -1,4 +1,4 @@
-# Starter fit budgets; profile cost before executing and freeze this file before selection.
+# Appendix D paired validation pilot.
 kind: categorical_suite
 purpose: pilot
 datasets:
@@ -8,6 +8,8 @@ variants: [A1, B2]
 flows: [continuous, discrete]
 seeds: [7, 17, 27]
 overrides:
+  alignment:
+    restarts: 0
   categorical:
     train_limit: 128
     val_limit: 32

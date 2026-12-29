@@ -1,0 +1,40 @@
+\begin{table}[!hb]
+\centering
+\caption{Mean squared error to the exact validation AF4 profile, averaged
+over graphs. Each row uses one saved predictor. All sources receive the
+same validation degrees and share their HH initialization. Lower is better
+within each dataset. No flow is applied.}
+\label{tab:source}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+Dataset & Rows & Predictor & HH & C1 & A1 & C2 & B2\\
+\midrule
+SBM-50 & 160 & 139.675 & 123.714 & 105.429 & 70.941 & 106.448 & 81.543\\
+QM9 & 1,000 & 0.701 & 1.235 & 1.059 & 0.762 & 0.960 & 0.764\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Paired validation with 200 draws per dataset. The first three
+measures are maximum mean discrepancies (MMD) to the validation set
+(lower is better). The last two columns count graphs that match every
+requested degree or are connected, respectively.}
+\label{tab:generated}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
+\toprule
+Dataset & Stage & Degree & Clustering & Orbit & Exact degrees & Connected\\
+\midrule
+Community-small & Source & 0.071989 & 0.368684 & 0.668764 & 200 & 200\\
+ & Discrete & 0.079921 & 0.211324 & 0.490907 & 0 & 179\\
+Ego-small & Source & 0.060749 & 0.056359 & 0.142797 & 200 & 200\\
+ & Discrete & 0.060868 & 0.056652 & 0.142397 & 179 & 200\\
+\midrule
+SBM-50 & Source & 0.011799 & 0.091008 & 0.217136 & 200 & 200\\
+ & Discrete & 0.053439 & 0.039244 & 0.330668 & 0 & 196\\
+\bottomrule
+\end{tabular*}
+\end{table}

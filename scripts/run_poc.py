@@ -51,7 +51,7 @@ def _fit(cfg, directory, resume):
         manifest["status"] != "complete"
         or manifest["dataset_sha256"] != file_hash(archive)
         or manifest["config_sha256"] != file_hash(directory / "config.yaml")
-        or yaml.safe_load((directory / "config.yaml").read_text(encoding="utf8")) != cfg
+        or validated(yaml.safe_load((directory / "config.yaml").read_text(encoding="utf8"))) != cfg
         or manifest["checkpoint_sha256"] != file_hash(checkpoint)
     ):
         raise ValueError(f"Training artifacts do not match {directory}. Use a new --output-root.")
@@ -62,12 +62,12 @@ def _fit(cfg, directory, resume):
     return checkpoint, manifest, [float(row["train_flow_loss"]) for row in history]
 
 
-def _sample(cfg, directory, checkpoint, fit):
+def _sample(cfg, directory, checkpoint, fit, *, overrides=None):
     if not directory.exists():
         # A stopped sampler should never look like a finished generation.
         with tempfile.TemporaryDirectory(dir=directory.parent) as temporary:
             staging = Path(temporary) / "generation"
-            generate(checkpoint, staging, device_name=cfg["training"]["device"])
+            generate(checkpoint, staging, overrides=overrides, device_name=cfg["training"]["device"])
             staging.rename(directory)
     manifest = _manifest(directory)
     samples = directory / "samples.npz"
@@ -75,7 +75,7 @@ def _sample(cfg, directory, checkpoint, fit):
         manifest["checkpoint_sha256"] != fit["checkpoint_sha256"]
         or manifest["dataset_sha256"] != fit["dataset_sha256"]
         or manifest["samples_sha256"] != file_hash(samples)
-        or manifest["generation"] != cfg["generation"]
+        or manifest["generation"] != {**cfg["generation"], **(overrides or {})}
     ):
         raise ValueError(f"Generation artifacts do not match {directory}. Use a new --output-root.")
     return samples, manifest

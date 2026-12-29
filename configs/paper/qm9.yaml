@@ -1,0 +1,18 @@
+extends: ../categorical/datasets/qm9.yaml
+model: {hidden: 64, layers: 3}
+categorical:
+  flow: discrete
+  variant: B2
+  profile_epochs: 10
+  lambda_mix: 1.0
+alignment:
+  restarts: 0
+  gamma: 1.0
+training:
+  batch_size: 64
+  learning_rate: 0.001
+generation:
+  method: categorical
+  steps: 32
+experiment:
+  name: study_qm9

@@ -1,0 +1,47 @@
+\section{Related work}
+\label{sec:related}
+\paragraph{Graph generation and sampling.}
+DiGress and EDGE generate graphs by discrete diffusion. EDGE also
+uses degrees to guide generation \citep{vignac2023digress,chen2023edge}.
+Flow matching trains a model along a prescribed probability path
+\citep{lipman2023flow,liu2023rectified}. We use discrete flow matching
+to learn a posterior over target states \citep{gat2024discrete}.
+To generate graphs in fewer steps, SimGFM \citep{luo2026simgfm}
+simplifies the transition rates and concentrates updates near the end
+of sampling. PairFlow \citep{park2026pairflow} pursues the same goal
+through the choice of training pairs. Before training, it uses a
+closed-form backward velocity field to trace each target toward a
+uniform source distribution. We fix the sampling budget and compare
+each output with its own source to measure what the flow changes.
+
+\paragraph{Source construction and coupling.}
+The source itself can encode structure. For trajectory simulation,
+STFlow \citep{brinke2026stflow} starts from random walks
+fitted to the observed initial frames. For graph generation, Flowette
+\citep{wijesinghe2026flowette} encodes recurring motifs such as rings
+and stars in its prior and uses optimal transport to pair graphs.
+Each time we present a graph during training, we build a connected
+source with exactly the same degrees. At generation time, we draw a
+degree sequence from the training set and predict a curvature profile
+from it to guide rewiring.
+
+\paragraph{Curvature and vertex alignment.}
+\citet{roost2024exploring} study reconstruction from discrete curvature
+sequences. We rank degree-preserving switches \citep{fosdick2018configuring}
+by how closely the resulting graphs match the predicted AF4 profile.
+AF4 incorporates counts of triangles and four-cycles around each edge
+\citep{fesser2024mitigating}, but sorting the scores discards their
+locations. As \citet{piening2026gromov} explain, pairing two graphs
+still leaves the problem of aligning their vertices. During training,
+we align vertices of equal degree using Gromov--Wasserstein (GW) matching
+\citep{peyre2016gromov,xu2019gromov} or its feature-aware, fused
+form (FGW) \citep{vayer2019fgw}.
+
+\paragraph{What mixed-curvature diffusion tells us.}
+CurvDiff \citep{qi2026curvdiff} combines hyperbolic, spherical and
+Euclidean latent factors. Its main Ricci signal is the ordinary
+Forman score $4-d_u-d_v$ (their Eq.~34), aggregated for encoder
+regularization and diffusion conditioning. Their ablations motivate
+testing across graph families. Our question is whether adding
+short-cycle counts helps distinguish ways to rewire a graph while
+preserving every degree.

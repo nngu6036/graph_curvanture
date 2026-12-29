@@ -93,6 +93,7 @@ def test_chemical_denominators_and_invalid_attempts():
         decode_failure=1, sanitization_failure=1, disconnected=1
     )
     assert result["validity"] == 3 / 6
+    assert result["radical_free_validity"] == (3 - result["valid_radical_count"]) / 6
     assert result["uniqueness"] == 2 / 3
     assert result["novelty"] == 1 / 2
     missing = molecular_fractions(rows[3:], {"CC"})
@@ -142,6 +143,27 @@ def test_matched_population_uses_draw_order_and_keeps_duplicates(monkeypatch):
     assert scores[0]["fcd"] == 0 and scores[0]["matched_valid"]["fcd"] == 2
     assert scores[1]["fcd"] == scores[1]["matched_valid"]["fcd"] == 1
     assert scores[0]["matched_valid"]["count"] == scores[1]["matched_valid"]["count"] == 2
+
+
+def test_joint_qm9_matching_across_both_policies_and_stages(monkeypatch):
+    pytest.importorskip("rdkit")
+    bond = np.array([[0, 1], [1, 0]])
+    data = SimpleNamespace(node_vocab=[["C", 0, 3], ["O", 0, 1]], edge_vocab=BONDS,
+                           nodes=[[0, 1], [0, 0], [0, 1]], edges=[bond] * 3)
+    cc, co, invalid = ([0, 0], bond), ([0, 1], bond), ([0, 0], bond*0)
+    groups = [[cc, co, co, cc], [cc, invalid, cc, co],
+              [co, invalid, invalid, cc], [invalid, co, cc, co]]
+    def measure(populations, reference):
+        assert reference == ["CC", "CO"]
+        assert [len(p) for p in populations[:4]] == [4, 3, 2, 3]
+        assert populations[4:] == [["CC", "CO"], ["CC", "CC"], ["CO", "CC"]]
+        return [dict(fcd=i, nspdk_mmd2=i) for i in range(len(populations))]
+    monkeypatch.setattr("af4_flow.poc_metrics.distribution_scores", measure)
+    scores, audits = molecular_scores(groups, data, [0], [1, 2])
+    assert [s["matched_valid"]["count"] for s in scores] == [2]*4
+    assert [s["matched_valid"]["fcd"] for s in scores] == [4, 5, 2, 6]
+    assert [s["radical_free_validity"] for s in scores] == [1., .75, .5, .75]
+    assert all(len(audit) == 4 for audit in audits)
 
 
 def test_reuse_and_guard_against_changed_artifacts(tmp_path):

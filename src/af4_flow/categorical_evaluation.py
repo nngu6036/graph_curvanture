@@ -43,18 +43,22 @@ def _compact_histograms(rows, name):
     return matrix, support
 
 
-def _kernel_mean(a, b):
+def _kernel_mean(a, b, *, direct=False):
     # MMD with the existing unit-bandwidth Gaussian, including diagonals.
     # Only materialize a block of pair distances, even for large test sets.
     value = 0.0
     norms = np.einsum("ij,ij->i", b, b)
     for start in range(0, len(a), 256):
         block = a[start : start + 256]
-        d = block @ b.T
-        d *= -2
-        d += norms
-        d += np.einsum("ij,ij->i", block, block)[:, None]
-        np.maximum(d, 0, out=d)
+        if direct:
+            # Direct differences avoid cancellation on large graphlet counts.
+            d = cdist(block, b, "sqeuclidean")
+        else:
+            d = block @ b.T
+            d *= -2
+            d += norms
+            d += np.einsum("ij,ij->i", block, block)[:, None]
+            np.maximum(d, 0, out=d)
         d *= -0.5
         value += np.exp(d, out=d).sum()
     return value / (len(a) * len(b))
@@ -130,28 +134,35 @@ def _diversity(groups, data, train_ids, degree_hist):
     return results
 
 
-def _features(x, e, width, k, types):
-    a = (e != 0).astype(np.float64)
-    degree = a.sum(1).astype(np.int64)
-    two = a @ a
+def topology_histograms(a, degree, two, width):
+    """Unit-mass histograms shared by pilot MMD² and paper MMD."""
     triangles = (two * a).sum(1)
     clustering = triangles / np.maximum(1, degree * (degree - 1))
-    i, j = np.nonzero(np.triu(a, 1))
-    four = (two @ a)[i, j] - degree[i] - degree[j] + 1
-    af = (4 - degree[i] - degree[j] + 3 * two[i, j] + 2 * four).astype(np.int64)
-    node, edge, joint = _category_features(x.astype(np.int64), e, k, types)
     # Eigenvalues on a bin boundary (often exactly 1 for trees) can move a
     # few ulps after node permutation or BLAS workspace reallocation.
     # Round both observations and edges to pin ties to the same upper bin.
     spectral = _spectral_values(nx.from_numpy_array(a)).round(10)
     spectral_bins = np.linspace(0.0, 2.0, 41).round(10)
     return dict(
+        degree=np.bincount(degree, minlength=width) / len(a),
+        clustering=np.histogram(clustering, bins=np.arange(21) / 20)[0] / len(a),
+        spectral=np.histogram(spectral, bins=spectral_bins)[0] / len(a),
+    )
+
+
+def _features(x, e, width, k, types):
+    a = (e != 0).astype(np.float64)
+    degree = a.sum(1).astype(np.int64)
+    two = a @ a
+    i, j = np.nonzero(np.triu(a, 1))
+    four = (two @ a)[i, j] - degree[i] - degree[j] + 1
+    af = (4 - degree[i] - degree[j] + 3 * two[i, j] + 2 * four).astype(np.int64)
+    node, edge, joint = _category_features(x.astype(np.int64), e, k, types)
+    return dict(
         node_type=node,
         edge_type=edge,
         joint_type=joint,
-        degree=np.bincount(degree, minlength=width) / len(x),
-        clustering=np.histogram(clustering, bins=20, range=(0, 1))[0] / len(x),
-        spectral=np.histogram(spectral, bins=spectral_bins)[0] / len(x),
+        **topology_histograms(a, degree, two, width),
         af4=af,
     )
 
@@ -194,6 +205,19 @@ def evaluate_categorical(dataset_path, samples_path, manifest, split):
             raise ValueError("Incompatible categorical vocabulary")
         ids = subset(data, cfg)
         groups, conditions = _read_samples(samples_path, manifest)
+        if manifest["variant"] in {"HH", "random", "CF", "C3", "C4"}:
+            from .paper_metrics import paired_structure, reference_rows
+
+            refs = reference_rows(data, ids, split, manifest["generation"].get("sizes"))
+            results = paired_structure(groups, conditions, data, refs)
+            write_json(dest, dict(
+                reference_split=split, dataset_sha256=manifest["dataset_sha256"],
+                reference_indices_sha256=index_hash(refs),
+                reference_retained_fraction=len(refs) / len(ids[split]),
+                generated=results[0], source_only=results[1],
+                sampling_seconds=manifest["end_to_end_sampling_seconds"],
+            ))
+            return dest
         results = score_groups(groups, conditions, data, ids["train"], ids[split])
         # Inference has a known node order. This tests exact source copying
         # directly, separately from isomorphism-based uniqueness and novelty.

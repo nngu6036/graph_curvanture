@@ -24,19 +24,29 @@ def orbit_means(adjacency: np.ndarray) -> np.ndarray:
     a = a.astype(np.int64)
     d = a.sum(axis=1)
     u, v = np.nonzero(np.triu(a, 1))
-    common = a @ a
+    # Integer BLAS is slow on dense COLLAB graphs. Binary dot products
+    # are exactly representable in float64 for all benchmark sizes.
+    matrix = a.astype(float)
+    common = (matrix @ matrix).astype(np.int64)
     per_edge = common[u, v]
     per_node = (a * common).sum(axis=1) // 2
     triangles = per_node.sum() // 3
     wedges = (d * (d - 1)).sum() // 2 - 3 * triangles
 
-    # Each K4 has six choices of an edge and its opposite edge. Count
-    # edges in the subgraph on the common neighbors of each candidate.
-    opposite = 0
+    # Orient edges by vertex index. For i < j < k < l count each K4
+    # just once via the common forward neighbors of i and j.
+    forward = [
+        int.from_bytes(row, "little")
+        for row in np.packbits(np.triu(a, 1), axis=1, bitorder="little")
+    ]
+    cliques = 0
+    popcount = getattr(int, "bit_count", lambda value: bin(value).count("1"))
     for i, j in zip(u[per_edge >= 2], v[per_edge >= 2]):
-        neighbors = np.flatnonzero(a[i] & a[j])
-        opposite += a[np.ix_(neighbors, neighbors)].sum() // 2
-    cliques = opposite // 6
+        neighbors = forward[i] & forward[j]
+        while neighbors:
+            bit = neighbors & -neighbors
+            neighbors ^= bit
+            cliques += popcount(neighbors & forward[bit.bit_length() - 1])
     diamonds = (per_edge * (per_edge - 1)).sum() // 2 - 6 * cliques
 
     # Count cycles by opposite pairs, paws by extending a triangle, stars

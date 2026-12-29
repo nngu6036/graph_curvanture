@@ -1,0 +1,35 @@
+\begin{figure}[!htb]
+\centering
+\begin{minipage}[c]{0.21\linewidth}
+\centering
+\begin{tikzpicture}[nd/.style={circle,draw=navy!70,fill=white,text=navy,
+                     inner sep=0pt,minimum size=5.2mm}]
+ \node[nd] (u) at (0,0) {$u$};   \node[nd] (v) at (1.6,0) {$v$};
+ \node[nd] (a) at (0,1.6) {$a$}; \node[nd] (b) at (1.6,1.6) {$b$};
+ \draw[navy!75,line width=1pt] (u)--(a)--(b)--(v);
+ \draw[sea,line width=1.25pt] (u)--(b);
+ \draw[rust,line width=2pt] (u)--(v);
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.76\linewidth}
+\small
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcccccc@{}}
+\toprule
+Edge $ij$ & $d_i+d_j$ & $T_{ij}$ & $Q_{ij}$ & $F_{ij}$ & $\kappa_3(i,j)$ & $\KAF(i,j)$\\
+\midrule
+Sides $uv,ua,ab,bv$ & 5 & 1 & 1 & $-1$ & 2 & 4\\
+Diagonal $ub$      & 6 & 2 & 0 & $-2$ & 4 & 4\\
+\bottomrule
+\end{tabular*}
+\end{minipage}
+\par\smallskip
+$C_F=(-2,-1,-1,-1,-1),\qquad C_3=(2,2,2,2,4),\qquad C_4=(4,4,4,4,4).$
+\caption{A square with one diagonal. For the highlighted side $uv$,
+$b$ is the only common neighbor, so $T_{uv}=1$. Of the five three-step
+walks from $u$ to $v$, only $u,a,b,v$ visits four distinct vertices,
+giving $Q_{uv}=5-3-2+1=1$. The diagonal $ub$ belongs to both triangles
+and no four-cycle. Its score is the lowest in $C_F$, the highest in
+$C_3$ and tied with every side in $C_4$.}
+\label{fig:af4motifs}
+\end{figure}

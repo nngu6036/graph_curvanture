@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 import platform
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, process_time
 
 import numpy as np
 import psutil
@@ -46,13 +46,14 @@ def _probe(cfg, data, train, idx, ref, predictor, priors, network, device):
     flow = cfg["categorical"]["flow"]
     seed = stage_seed(cfg["training"]["seed"], int(idx), 80)
     start = now()
+    cpu_start = process_time()
     a, b, d, audit, pairs = _pairs(data, idx, cfg, predictor, priors, seed, device)
     paired = now()
     network.train()
     network.zero_grad(set_to_none=True)
     node, edge = flow_losses(network, a, b, d, 0.4, flow)
     forward = now()
-    loss = (node + edge) / 2
+    loss = edge if cfg["dataset"]["kind"] == "unlabelled" else (node + edge) / 2
     loss.backward()
     torch.nn.utils.clip_grad_norm_(network.parameters(), 10.0, error_if_nonfinite=True)
     backward = now()
@@ -65,6 +66,7 @@ def _probe(cfg, data, train, idx, ref, predictor, priors, network, device):
     scored = now()
     values = dict(
         nodes=len(d),
+        cpu_core_equivalents=(process_time() - cpu_start) / (scored - start),
         pair_construction=paired - start,
         forward=forward - paired,
         backward=backward - forward,
@@ -75,6 +77,12 @@ def _probe(cfg, data, train, idx, ref, predictor, priors, network, device):
         process_peak_bytes=_peak_rss(),
         peak_cuda_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0,
     )
+    if device.type == "cuda" and hasattr(torch.cuda, "utilization"):
+        # The driver reports the last device-wide sample, not a process average.
+        try:
+            values["gpu_utilization_pct"] = int(torch.cuda.utilization(device))
+        except (ImportError, RuntimeError, AttributeError):
+            pass  # The optional NVML interface is unavailable on some compute nodes.
     for part in ("source", "alignment"):
         values.update({part + "_" + k[:-8]: v for k, v in audit[part].items() if k.endswith("_seconds")})
     return values
@@ -88,7 +96,7 @@ def profile_costs(config, run_dir):
     out.mkdir(parents=True, exist_ok=False)
     settings = cfg["profiling"]
     repeats = int(settings["repeats"])
-    if repeats < 1 or not settings["sizes"]:
+    if repeats < 1 or not (settings["sizes"] or settings.get("archive")):
         raise ValueError("Specify positive repeats and at least one graph size")
     cfg["categorical"].pop("predictor_cache", None)
     cfg["categorical"]["profile_epochs"] = 1
@@ -99,7 +107,8 @@ def profile_costs(config, run_dir):
         processor=platform.processor(),
         host_memory_bytes=psutil.virtual_memory().total,
         notes="Seconds per single graph. Random flow weights, one profile epoch, no optimizer step. "
-        "Peak host memory is cumulative for this process. No quality conclusions.",
+        "CPU use is process CPU time divided by elapsed time. GPU utilization, when available, "
+        "is a device-wide driver sample. Peak host memory is cumulative for this process.",
         measurements=[],
     )
     path = out / "profile.json"
@@ -114,6 +123,8 @@ def profile_costs(config, run_dir):
                 path=str(out / f"fixture_{size}.npz"),
             )
             fixtures.append((str(size), data_io.prepare_dataset(local)))
+        if settings.get("archive"):
+            fixtures.append((cfg["dataset"]["name"], Path(settings["archive"])))
         peptides = settings.get("peptides")
         if peptides and Path(peptides).is_file():
             fixtures.append(("peptides", Path(peptides)))
@@ -122,7 +133,7 @@ def profile_costs(config, run_dir):
         for label, fixture in fixtures:
             data = data_io.load_dataset(fixture)
             ids = data.connected_splits["train"]
-            if label == "peptides":
+            if label == "peptides" or settings.get("archive"):
                 ids = np.asarray(sorted(ids, key=lambda i: len(data.nodes[i])))
                 # Probe the typical and upper tail sizes on the training split.
                 idxs = ids[(np.linspace(0.5, 0.99, repeats) * (len(ids) - 1)).astype(int)]
@@ -146,7 +157,7 @@ def profile_costs(config, run_dir):
                             median=float(np.median([r[k] for r in rows])),
                             p95=float(np.percentile([r[k] for r in rows], 95)),
                         )
-                        for k in rows[0]
+                        for k in rows[0] if all(k in r for r in rows)
                     }
                     result["measurements"].append(
                         dict(dataset=label, variant=variant, flow=flow, observations=rows, stats=stats)

@@ -14,6 +14,8 @@ variants: [A1, A2, B1, B2, C1, C2]
 flow: selected
 seeds: [7, 17, 27]
 overrides:
+  alignment:
+    restarts: 0
   categorical:
     profile_epochs: 10
   training:

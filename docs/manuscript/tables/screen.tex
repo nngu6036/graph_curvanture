@@ -1,0 +1,39 @@
+\begin{table}[t]
+\centering
+\caption{Training-only screen. $N$ counts sampled graphs. $T$ and $Q$
+give percentages of pooled edges in at least one triangle or four-cycle.
+Move gives the number of changes in the sorted motif term divided by
+the number of legal first moves found.
+The last four columns count HH batches out of $N$ with distinct AF4
+profiles (Var.), different AF4 profiles at equal $C_F$ or $C_3$ (Tie),
+or a move closer to the exact training profile (Gain).}
+\label{tab:screen}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{Observed graph} & \multicolumn{4}{c}{Candidates from HH}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-9}
+Population & $N$ & $T$ (\%) & $Q$ (\%) & Move & Var. & Tie $C_F$ & Tie $C_3$ & Gain\\
+\midrule
+Community-small & 64 & 94.4 & 96.2 & 64/64 & 64 & 61 & 5 & 58 \\
+Ego-small & 64 & 64.7 & 52.9 & 4/8 & 8 & 3 & 0 & 5 \\
+\addlinespace[3pt]
+SBM-50 & 64 & 78.0 & 99.5 & 64/64 & 64 & 29 & 0 & 64 \\
+SBM-100 & 64 & 53.0 & 96.5 & 64/64 & 64 & 32 & 2 & 64 \\
+SBM-150 & 64 & 39.7 & 92.3 & 64/64 & 64 & 35 & 1 & 64 \\
+SBM-250 & 64 & 26.8 & 82.6 & 64/64 & 64 & 36 & 7 & 64 \\
+\addlinespace[3pt]
+QM9 & 64 & 15.0 & 22.6 & 24/63 & 63 & 58 & 35 & 46 \\
+ZINC250k & 64 & 0.8 & 0.3 & 11/64 & 64 & 54 & 38 & 56 \\
+Peptides & 64 & 0.0 & 0.0 & 2/64 & 61 & 26 & 11 & 47 \\
+\addlinespace[3pt]
+Grid proxy & 35 & 0.0 & 100.0 & 35/35 & 35 & 34 & 30 & 30 \\
+Planar proxy & 64 & 100.0 & 100.0 & 64/64 & 64 & 58 & 17 & 60 \\
+IMDB-BINARY & 64 & 100.0 & 99.9 & 51/51 & 49 & 47 & 9 & 42 \\
+COLLAB & 64 & 100.0 & 99.9 & 53/53 & 51 & 21 & 1 & 41 \\
+MUTAG & 64 & 0.0 & 0.0 & 18/64 & 64 & 63 & 49 & 57 \\
+PROTEINS & 64 & 70.2 & 82.8 & 56/61 & 60 & 56 & 31 & 57 \\
+\bottomrule
+\end{tabular*}
+\end{table}

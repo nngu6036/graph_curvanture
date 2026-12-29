@@ -1,4 +1,4 @@
-"""Training-only categorical priors, paired source controls and alignment.
+"""Training-only priors, binary and attributed source controls and alignment.
 
 Node IDs encode whole categories. Edge ID 0 is absence, and positive edge
 IDs are assigned to present edges only after the binary source is fixed.
@@ -11,8 +11,17 @@ import time
 import numpy as np
 
 from .alignment import align_graphs
-from .curvature import SparseAF4, af4_matrix, af4_profile
+from .curvature import SparseAF4, curvature_profile
 from .sources import _degree_vector, _switch_batch, randomized_havel_hakimi
+
+
+BINARY_POLICIES = ("HH", "random", "CF", "C3", "C4")
+ATTRIBUTED_POLICIES = ("A1", "A2", "B1", "B2", "C1", "C2")
+
+
+def profile_kind(variant):
+    """HH and random record C4 error for diagnostics without using it for search."""
+    return variant if variant in ("CF", "C3") else "C4"
 
 
 def _typed_graph(nodes, edges):
@@ -36,18 +45,20 @@ def _pair_ids(x, u, v, width):
     return np.minimum(x[u], x[v]) * width + np.maximum(x[u], x[v])
 
 
-def fit_priors(nodes, edges, num_nodes: int, num_edges: int, *, profiles=None) -> dict:
+def fit_priors(nodes, edges, num_nodes: int, num_edges: int, *, profiles=None, kind="C4") -> dict:
     """Fit only on the supplied training rows. Vocabulary sizes include edge 0.
 
     Each conditional table receives one pseudo-observation distributed
     according to its empirical training marginal. Unseen conditions fall
     back exactly to that marginal. No mass is assigned to unseen outcomes.
-    Optional precomputed AF4 profiles must use the same training row order.
+    Optional precomputed profiles must match the requested kind and training row order.
     """
     if len(nodes) != len(edges) or not len(nodes) or num_nodes < 1 or num_edges < 2:
         raise ValueError("Need paired training graphs and a nonempty vocabulary for nodes and bonds")
     if profiles is not None and len(profiles) != len(nodes):
-        raise ValueError("Expected one AF4 profile per training graph")
+        raise ValueError("Expected one profile per training graph")
+    if kind not in ("CF", "C3", "C4"):
+        raise ValueError(f"Unknown curvature profile {kind!r}")
     k = int(num_nodes)
     node_counts = np.zeros((max(map(len, nodes)), k), dtype=np.int64)
     edge_counts = np.zeros((k * k, num_edges - 1), dtype=np.int64)
@@ -71,9 +82,9 @@ def fit_priors(nodes, edges, num_nodes: int, num_edges: int, *, profiles=None) -
         if profiles is not None:
             f = np.asarray(profiles[idx], dtype=float)
             if f.shape != (len(u),) or not np.isfinite(f).all():
-                raise ValueError("Expected one finite training AF4 value per edge")
-        elif len(x) < 64:
-            f = af4_matrix(a)[u, v].astype(float)
+                raise ValueError("Expected one finite training curvature value per edge")
+        elif kind != "C4" or len(x) < 64 or len(u) > 6 * len(x):
+            f = curvature_profile(a, kind).astype(float)
         else:
             f = np.fromiter(SparseAF4(a).scores.values(), dtype=float)
         af_sum += float(f.sum())
@@ -85,11 +96,11 @@ def fit_priors(nodes, edges, num_nodes: int, num_edges: int, *, profiles=None) -
 
     total = int(edge_counts.sum())
     mixing = edge_counts.sum(1) / total
-    # Fixed scales: pooled edge AF4 variance and mean graph mixing distance.
+    # Fixed scales: pooled edge curvature variance and mean graph mixing distance.
     # A zero training variance provides no usable unit, so fall back to 1.
     f_scale = af_sq / total - (af_sum / total) ** 2
     m_scale = (mix_norm - 2 * float(mix_sum @ mixing)) / len(nodes) + float(mixing @ mixing)
-    return {
+    priors = {
         "num_nodes": k,
         "num_edges": int(num_edges),
         "node_probs": smooth(node_counts).tolist(),
@@ -97,11 +108,16 @@ def fit_priors(nodes, edges, num_nodes: int, num_edges: int, *, profiles=None) -
         "edge_probs": smooth(edge_counts).tolist(),
         "edge_seen": (edge_counts.sum(1) > 0).tolist(),
         "mixing": mixing.tolist(),
-        "af4_scale": f_scale if f_scale > 1e-12 else 1.0,
+        "profile_kind": kind,
+        "profile_scale": f_scale if f_scale > 1e-12 else 1.0,
         "mix_scale": m_scale if m_scale > 1e-12 else 1.0,
-        "af4_scale_fallback": f_scale <= 1e-12,
+        "profile_scale_fallback": f_scale <= 1e-12,
         "mix_scale_fallback": m_scale <= 1e-12,
     }
+    if kind == "C4":
+        # Preserve the public AF4 fields for existing categorical runs.
+        priors.update(af4_scale=priors["profile_scale"], af4_scale_fallback=f_scale <= 1e-12)
+    return priors
 
 
 def _draw(probabilities, uniforms):
@@ -113,8 +129,8 @@ def _draw(probabilities, uniforms):
 
 def _variant(config):
     variant = config["categorical"]["variant"]
-    if variant not in {"A1", "A2", "B1", "B2", "C1", "C2"}:
-        raise ValueError(f"Unknown categorical variant {variant!r}")
+    if variant not in ATTRIBUTED_POLICIES + BINARY_POLICIES:
+        raise ValueError(f"Unknown source variant {variant!r}")
     return variant
 
 
@@ -139,12 +155,15 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
     """
     start = time.perf_counter()
     variant = _variant(config)
-    use_af4 = variant[0] in "AB"
+    kind = profile_kind(variant)
+    if priors.get("profile_kind", "C4") != kind:
+        raise ValueError("Source policy and training profile scale differ")
+    use_profile = variant in ("CF", "C3", "C4", "A1", "A2", "B1", "B2")
     before = variant[0] == "B" or variant == "C2"
     weight = float(config["categorical"].get("lambda_mix", 1.0))
     use_mix = before and weight > 0
     cfg = config["source"]
-    rounds = int(cfg.get("iterations", 20))
+    rounds = 0 if variant == "HH" else int(cfg.get("iterations", 20))
     batch = int(cfg.get("batch_size", 8))
     attempts = int(cfg.get("proposal_attempts", 256))
     temperature = float(cfg.get("temperature", 0.1))
@@ -161,9 +180,10 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
     m = int(d.sum() // 2)
     target = np.asarray(prediction, dtype=float)
     if target.shape != (m,) or not np.isfinite(target).all() or (np.diff(target) < 0).any():
-        raise ValueError("Expected a finite sorted predicted AF4 vector with one value per edge")
+        raise ValueError("Expected a finite sorted predicted profile with one value per edge")
     k = priors["num_nodes"]
-    f_scale, m_scale = priors["af4_scale"], priors["mix_scale"]
+    f_scale = priors["profile_scale"] if "profile_scale" in priors else priors["af4_scale"]
+    m_scale = priors["mix_scale"]
     mixing = np.asarray(priors["mixing"])
     if min(f_scale, m_scale) <= 0 or not np.isfinite([f_scale, m_scale]).all():
         raise ValueError("Training scales must be positive and finite")
@@ -185,28 +205,29 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
         return float(np.sum((counts / m - mixing) ** 2))
 
     def score(f, mix):
-        return (f / f_scale if use_af4 else 0.0) + (weight * mix / m_scale if use_mix else 0.0)
+        return (f / f_scale if use_profile else 0.0) + (weight * mix / m_scale if use_mix else 0.0)
 
     x = draw_nodes() if before else None
     counts = _mix_counts(current, x, k) if use_mix else None
     search_start = time.perf_counter()
-    sparse = bool(cfg.get("sparse_af4", True))
-    state = SparseAF4(initial) if sparse and use_af4 else None
+    # Enumerating affected motifs becomes expensive on dense collaboration graphs.
+    sparse = kind == "C4" and m <= 6 * len(d) and cfg.get("sparse_af4", True)
+    state = SparseAF4(initial) if sparse and use_profile else None
 
     def audit_profile(a):
-        return SparseAF4.profile(SparseAF4(a).scores) if sparse else af4_profile(a)
+        return SparseAF4.profile(SparseAF4(a).scores) if sparse else curvature_profile(a, kind)
 
     initial_f = f_error(state.profile(state.scores) if state else audit_profile(initial))
-    current_f = initial_f if use_af4 else None
+    current_f = initial_f if use_profile else None
     current_m = m_error(counts) if use_mix else None
     f_constant, m_constant = True, True
     current_score = initial_score = score(current_f, current_m)
     trace = [] if cfg.get("trace", False) else None
     attempted = valid = accepted = scored = 0
     scoring_seconds = 0.0
-    stop = "iteration_budget"
+    stop = "hh_only" if variant == "HH" else "iteration_budget"
     for step in range(rounds):
-        if (use_af4 or use_mix) and current_score == 0:
+        if (use_profile or use_mix) and current_score == 0:
             stop = "zero_error"
             break
         proposals, used = _switch_batch(current, proposal_rng, batch, attempts)
@@ -216,8 +237,8 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
             stop = "no_proposal_found"
             break
         previous = current_score
-        if not use_af4 and not use_mix:
-            # C1 has no score and no early stopping at zero profile error.
+        if not use_profile and not use_mix:
+            # Random controls accept one uniform candidate per nonempty batch.
             chosen = int(select_rng.integers(len(proposals)))
             candidate_score, probability = None, 1.0
         else:
@@ -226,8 +247,8 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
             for idx, (candidate, switch) in enumerate(proposals):
                 new_af = state.candidate(switch) if state else None
                 f = None
-                if use_af4:
-                    f = f_error(state.profile(new_af) if state else af4_profile(candidate))
+                if use_profile:
+                    f = f_error(state.profile(new_af) if state else curvature_profile(candidate, kind))
                 new_counts = _candidate_counts(counts, switch, x, k) if use_mix else None
                 mix = m_error(new_counts) if use_mix else None
                 f_constant &= f == current_f
@@ -280,15 +301,16 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
         "preserves_labelled_degrees": True,
         "connected": True,
         "initial_error": initial_f,
-        "final_error": current_f if use_af4 else f_error(audit_profile(current)),
+        "final_error": current_f if use_profile else f_error(audit_profile(current)),
         "initial_mix_error": m_error(_mix_counts(initial, x, k)),
         "final_mix_error": m_error(_mix_counts(current, x, k)),
-        "initial_score": initial_score if use_af4 or use_mix else None,
-        "final_score": current_score if use_af4 or use_mix else None,
-        "af4_scale": f_scale,
+        "initial_score": initial_score if use_profile or use_mix else None,
+        "final_score": current_score if use_profile or use_mix else None,
+        "profile_kind": kind,
+        "profile_scale": f_scale,
         "mix_scale": m_scale,
         "lambda_mix": weight if use_mix else 0.0,
-        "af4_constant": f_constant if use_af4 and scored else None,
+        "profile_constant": f_constant if use_profile and scored else None,
         "mix_constant": m_constant if use_mix and scored else None,
         "node_fallbacks": int(np.sum(~np.asarray(priors["node_seen"])[lookup])),
         "edge_fallbacks": int(np.sum(~np.asarray(priors["edge_seen"])[pairs])),
@@ -296,7 +318,7 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
         "valid": valid,
         "accepted": accepted,
         "stop_reason": stop,
-        "af4_scored": scored if use_af4 else 0,
+        "profile_scored": scored if use_profile else 0,
         "mix_scored": scored if use_mix else 0,
         "hh_adjacency_sha256": hashlib.sha256(initial.tobytes()).hexdigest(),
         "final_adjacency_sha256": hashlib.sha256(current.tobytes()).hexdigest(),
@@ -305,6 +327,9 @@ def build_source(degrees, prediction, priors, config, seed, *, return_hh=False):
         "search_seconds": search_seconds,
         "elapsed_seconds": time.perf_counter() - start,
     }
+    if kind == "C4":
+        diag.update(af4_scale=f_scale, af4_scored=diag["profile_scored"],
+                    af4_constant=diag["profile_constant"])
     if trace is not None:
         diag["trajectory"] = trace
     if return_hh:
@@ -321,6 +346,8 @@ def align_pair(x0, e0, x1, e1, config, seed):
         raise ValueError("Both graphs must have the same number of nodes")
     cfg = dict(config["alignment"])
     cfg["kind"] = "degree_gw_refine"
+    if variant in BINARY_POLICIES:
+        cfg["beta"] = 0.0
     cfg["gamma"] = float(cfg.get("gamma", 1.0)) if variant.endswith("2") else 0.0
     cfg.setdefault("target_cache_mb", 32)
     mismatch = (x0[:, None] != x1[None, :]).astype(float)

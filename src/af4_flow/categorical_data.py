@@ -144,7 +144,8 @@ def _synthetic(cfg):
 
 
 def _profile(adj):
-    if len(adj) >= 64:
+    # Enumerating four-cycles in the dense TU graphs is prohibitively expensive.
+    if len(adj) >= 64 and adj.sum() <= 12 * len(adj):
         state = SparseAF4(adj)
         return state.profile(state.scores)
     return af4_profile(adj)
@@ -266,9 +267,16 @@ def prepare_dataset(config: dict, input_path=None, overwrite=False, download=Fal
         if download or input_path is not None:
             raise ValueError("Synthetic categorical data does not accept --input or --download")
         records, splits, vocab, types, info, latent = _synthetic(cfg)
+    elif cfg["kind"] == "unlabelled":
+        from .benchmarks import benchmark_records
+
+        records, splits, info = benchmark_records(
+            cfg["name"], input_path or cfg.get("input"), download=download
+        )
+        vocab, types, latent = ["node"], ["none", "edge"], None
     else:
         raise ValueError(f"Unknown categorical dataset kind {cfg['kind']}")
-    info.update(name=cfg["name"], molecular=molecular, split_seed=cfg.get("split_seed"))
+    info.update(name=cfg["name"], molecular=molecular, split_seed=info.get("split_seed", cfg.get("split_seed")))
     arrays = _pack(records, splits, vocab, types, info, latent)
     _validate(arrays)
     path.parent.mkdir(parents=True, exist_ok=True)

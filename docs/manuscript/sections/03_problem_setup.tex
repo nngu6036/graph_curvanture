@@ -1,0 +1,71 @@
+\section{Graph representation and curvature}
+\label{sec:setup}
+Let $G=(V,E)$ be a simple undirected graph with $n$ vertices and at
+least one edge. In a binary graph, $A_{ij}\in\{0,1\}$ records whether
+the pair $i<j$ is occupied. A categorical graph also has node labels
+$x_i$ and pair labels $e_{ij}$, with zero for absence and positive
+values for edge types. Its adjacency is $A_{ij}=\mathbf{1}\{e_{ij}>0\}$.
+We set $A_{ji}=A_{ij}$ and $A_{ii}=0$. Both representations use
+$\dd=A\ones$ and $m=|E|=\tfrac12\sum_i d_i$.
+Our structured sources are connected members of the degree-preserving space
+\begin{equation}
+ \F(\dd)=\{A\in\{0,1\}^{n\times n}: A=A^\top,\ A_{ii}=0\ \forall i,\
+ A\ones=\dd\}.
+ \label{eq:fiber}
+\end{equation}
+\paragraph{Curvature of an edge.}
+For each edge $uv\in E$, let $T_{uv}$ and $Q_{uv}$ count the triangles
+and simple four-cycles containing $uv$, respectively. Ordinary Forman
+curvature $F_{uv}$ uses the endpoint degrees. AF3 adds $3$ per
+triangle, and AF4 adds a further $2$ per four-cycle.
+\begin{equation}
+ F_{uv}=4-d_u-d_v,\qquad
+ \kappa_3(u,v)=F_{uv}+3T_{uv},\quad
+ \KAF(u,v)=\kappa_3(u,v)+2Q_{uv}.
+ \label{eq:af4}
+\end{equation}
+These scores depend only on the binary adjacency, so changing a bond
+type or a node category leaves them unchanged.
+
+\paragraph{Counting triangles.}
+The entry $(A^k)_{uv}$ counts walks of $k$ steps from $u$ to $v$.
+For $k=2$, each walk $u,w,v$ visits a common neighbor $w$ of $u$ and
+$v$. Since $uv$ is an edge, closing the walk with $vu$ gives exactly
+one triangle for each such neighbor. Writing $N(u)$ for the neighbors
+of $u$, we obtain
+\[
+ T_{uv}=(A^2)_{uv}=\sum_{w\in V}A_{uw}A_{wv}=|N(u)\cap N(v)|.
+\]
+
+\paragraph{Counting four-cycles.}
+The entry $(A^3)_{uv}$ counts walks $u,a,b,v$. A four-cycle requires
+four distinct vertices. Since the graph has no self-loops and $u\ne v$,
+the only possible repetitions are $b=u$ or $a=v$. For $b=u$ there are
+$d_u$ walks $u,a,u,v$, one per neighbor of $u$. For $a=v$ there are
+$d_v$ walks $u,v,b,v$. The walk $u,v,u,v$ occurs in both groups, so
+we add it back once after subtracting both counts. Thus
+\begin{equation}
+ Q_{uv}=(A^3)_{uv}-d_u-d_v+1
+       =\sum_{a,b\in V}A_{ua}A_{ab}A_{bv}-(d_u+d_v-1).
+ \label{eq:counts}
+\end{equation}
+Each remaining path closes with $vu$ to form a four-cycle. Conversely,
+removing $uv$ from such a cycle leaves exactly one three-step path
+from $u$ to $v$. This counts each cycle once, even if it has a chord
+(Figure~\ref{fig:af4motifs}).
+
+\paragraph{From edge scores to graph profiles.}
+We compute all three scores on each undirected edge, then sort each
+list separately in nondecreasing order, keeping repeated values.
+\[
+ C_F(G)=\operatorname{sort}_{uv\in E} F_{uv},\qquad
+ C_3(G)=\operatorname{sort}_{uv\in E} \kappa_3(u,v),\qquad
+ C_4(G)=\operatorname{sort}_{uv\in E} \KAF(u,v).
+\]
+Each profile has $m$ entries and is invariant to vertex relabelling.
+The same rank in two profiles can refer to different edges. Even
+$C_F$ can change under degree-preserving rewiring because it depends
+on which degrees meet. We predict $C_4$ from degrees in
+Section~\ref{sec:profile}.
+
+\input{figures/af4motifs}

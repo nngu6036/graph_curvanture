@@ -1,5 +1,18 @@
 # Experiment commands
 
+The [single-model pipeline](../docs/pipeline.md) uses four scripts. Run them from the repository root with the same dataset and output directory at each stage.
+
+| Stage | Script | Default configuration | Output |
+|---|---|---|---|
+| 1 | [prepare_dataset.py](prepare_dataset.py) | [dataset.yaml](../configs/pipeline/dataset.yaml) | Targets and verified split IDs |
+| 2 | [construct_sources.py](construct_sources.py) | [construction.yaml](../configs/pipeline/construction.yaml) | Source graphs and trained curvature MLP |
+| 3 | [train_model.py](train_model.py) | [train.yaml](../configs/pipeline/train.yaml) | GW matching logs and flow checkpoint |
+| 4 | [generate_evaluate.py](generate_evaluate.py) | [generation.yaml](../configs/pipeline/generation.yaml) | Sample archive and metrics |
+
+Use `--help` for a single model or `--study --help` for [the publication study](../docs/study.md#four-stage-workflow). The [rehearsal](rehearse_study.py) exercises the study on small inputs.
+
+Use [the paper experiment guide](../docs/paper.md) for Tables 1–6. The entry point is `python scripts/paper_experiments.py --help`. The other commands below cover the individual model stages and the earlier continuous binary baseline.
+
 For the 200-epoch SBM-50 and QM9 demonstration, see the [POC walkthrough](../README.md#single-seed-poc). Run `python scripts/run_poc.py` to preview the plan or `python scripts/run_poc.py --execute --download` to run it from the repository root with the POC dependencies installed.
 
 For categorical node and edge generation, see the [Linux walkthrough](../README.md#categorical-graphs) and the [synthetic rehearsal](../docs/categorical.md#rehearse-the-main-suite-without-research-data). The categorical workflow adds `profile`, `audit_categorical_data.py`, `select_flow.py` and `--score-existing` to the original commands.

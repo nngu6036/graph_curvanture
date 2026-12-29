@@ -1,0 +1,60 @@
+\documentclass{article}
+\usepackage{iclr2027_conference,times}
+% Keep the anonymous review format from the supplied manuscript.
+% \iclrfinalcopy
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{booktabs,graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[nopatch=footnote]{microtype}
+\usepackage{hyperref}
+\usepackage{url}
+\hypersetup{hidelinks}
+\newtheorem{proposition}{Proposition}
+\newcommand{\dd}{\mathbf d}
+\newcommand{\ones}{\mathbf 1}
+\newcommand{\E}{\mathbb E}
+\newcommand{\F}{\mathcal F}
+\newcommand{\Lcurv}{\mathcal L_{\mathrm{prof}}}
+\newcommand{\KAF}{\kappa_4}
+\definecolor{navy}{RGB}{29,62,94}
+\definecolor{sea}{RGB}{0,112,106}
+\definecolor{rust}{RGB}{176,73,27}
+\title{Curvature-Guided Degree-Preserving Sources\\for Discrete Graph Flow Matching}
+\author{Anonymous Authors}
+\begin{document}
+\maketitle
+\suppressfloats[t]
+\begin{abstract}
+A degree sequence fixes how many neighbors each vertex has, but often
+leaves many ways to form short cycles. We study when this freedom can
+guide the construction of a source graph for flow matching. We predict
+a sorted profile of augmented Forman curvature (AF4) from degrees,
+rewire a connected realization by degree-preserving switches and align
+it to a training graph. The model supports both binary topology and
+joint node and edge categories. In a training-only screen, AF4
+distinguished candidates with identical degree and triangle profiles
+in 30 of 35 batches on rectangular grids. By contrast, only 17 of 128
+Ego-small training graphs admitted any connected switch that changed
+their AF4 profile. At fixed validation degrees, AF4 guidance reduced
+mean source profile error relative to random switching on both an attributed
+block model (SBM-50) and QM9. In single-seed discrete
+generation runs, clustering discrepancy fell on Community-small and
+SBM-50, but none of the 200 outputs per dataset retained all requested
+degrees. On Ego-small the model copied 178 of 200 sources exactly.
+On QM9 raw validity fell from 24.2\% to 22.7\%, while valid,
+radical-free draws rose from 1.4\% to 12.7\%. Isolating the effect
+of AF4 on generation requires matched source ablations.
+\end{abstract}
+\input{sections/01_introduction}
+\input{sections/02_related_work}
+\input{sections/03_problem_setup}
+\input{sections/04_method}
+\input{sections/05_analysis}
+\input{sections/06_experiments}
+\input{sections/07_discussion}
+\bibliography{references}
+\bibliographystyle{iclr2027_conference}
+\appendix
+\input{sections/appendix}
+\end{document}

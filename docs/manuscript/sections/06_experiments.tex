@@ -1,0 +1,82 @@
+\section{Experiments}
+\label{sec:experiments}
+\subsection{RQ1. When do short cycles distinguish graphs with the same degrees?}
+\label{sec:screen}
+We sample up to 64 connected training graphs per population without
+replacement (Appendix~\ref{app:screen}). On each observed graph we
+test whether the first legal connected switch in 128 attempts changes
+the sorted motif contribution $3T+2Q$. From the same degrees we build
+a randomized HH graph and sample up to eight distinct legal neighbors
+in 256 attempts. Within each batch we look for two neighbors with
+equal $C_F$ or equal $C_3$ but different $C_4$. We also check whether
+any neighbor comes closer than HH to the observed AF4 profile. This
+last check uses the true training profile as an oracle. Grid and
+Planar approximate two graph families studied by CurvDiff.
+
+\input{tables/screen}
+
+\paragraph{Four-cycles and dense graphs.}
+Grid isolates the four-cycle term (Table~\ref{tab:screen}).
+Every edge lies on a square and none lies on a triangle. AF4 breaks
+a $C_3$ tie in 30 of 35 HH batches. Planar offers a second test
+with both motifs. On IMDB-BINARY, AF4 breaks a $C_F$ tie in 47 of
+64 batches and a $C_3$ tie in nine. On COLLAB, despite high motif
+coverage, it breaks a $C_3$ tie in just one batch. These counts miss
+changes in the ranking of candidates with distinct profiles.
+
+\paragraph{Constraints and negative controls.}
+An exhaustive check over both pairings of disjoint edges gives a
+stronger result for the small local datasets. All 64 Community-small
+training graphs admit a connected switch changing $C_4$. Only 31 of 128
+Ego-small graphs admit any connected switch and just 17 admit one that
+changes $C_4$. On Peptides, none of the 10,026 sampled edges participates
+in a short cycle of either kind. Yet 25 of 64 first moves change $C_4$,
+and only two change the sorted motif term. The degree term can therefore
+drive much of the observed change. On MUTAG, moves at HH often break
+$C_3$ ties even though the observed graphs lack both motifs. Avoiding
+spurious cycles can itself be useful.
+
+\subsection{RQ2. Does predicted curvature guide rewiring better than random choice?}
+\label{sec:sourcecheck}
+We freeze the predictors and priors from both categorical fits
+(Appendix~\ref{app:fits}). For each validation graph, we build four
+sources from its labelled degrees with the same HH start, sampled
+node labels and paired seeds. We use the true profile only to measure
+$\|C_4(G_0)-C_4(G_1)\|_2^2/m$ at those degrees. Generation instead
+draws degrees from the training set.
+
+\input{tables/results}
+
+On both datasets the guided policies have lower mean error than their
+controls (Table~\ref{tab:source}). A1 improves on random switching in
+146 of 160 SBM-50 pairs and 510 of 1,000 QM9 pairs, with 1 and 182 ties,
+respectively. With category mixing held active, B2 improves on C2 in
+133 SBM-50 and 425 QM9 pairs, with 13 and 297 ties. The predictor itself
+has higher mean error than HH on SBM-50. Even an inaccurate point
+prediction can be useful for choosing between a limited set of legal
+neighbors. This metric is closely related to the search objective and
+cannot establish an improvement in generated distributions.
+
+\subsection{RQ3. Does the flow improve the graphs it starts from?}
+\label{sec:rollout}
+We train one discrete model per dataset for 200 epochs with seed 7.
+Each draw starts from a permuted training degree sequence. We save
+the source and the result of 50 discrete updates. Both populations
+use the same validation reference (Appendix~\ref{app:fits}).
+
+\paragraph{Binary graphs.}
+On Community-small, clustering and orbit discrepancies fall, but
+every output changes at least one requested degree and 21 become
+disconnected (Table~\ref{tab:generated}). On Ego-small the model
+copies 178 of 200 sources. One additional output changes the edge
+set while retaining all degrees. All three discrepancies change by
+less than $0.001$.
+
+\paragraph{Categorical graphs.}
+We use B2 for SBM-50 and QM9. On SBM-50 the clustering discrepancy
+falls from 0.0910 to 0.0392, while degree and orbit discrepancies
+rise. None of the 200 outputs retains its source topology. On QM9,
+122 of 1,000 outputs keep the source topology, but none copies all
+node and pair labels. Raw validity falls from 24.2\% to 22.7\%,
+while the fraction of all draws that are both valid and radical-free
+rises from 1.4\% to 12.7\% (Table~\ref{tab:qm9-discrete}).

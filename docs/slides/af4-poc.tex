@@ -1,0 +1,579 @@
+% !TeX program = pdflatex
+% AF4 panel presentation. This file contains all figures and all speaker notes.
+% To compile on Overleaf, upload this .tex file and select pdfLaTeX.
+% Locally, run pdflatex twice so that the slide coordinates settle.
+%   pdflatex af4-poc.tex
+% For an A4 landscape handout, uncomment the following line and compile twice.
+% \def\PrintAIV{1}
+% To produce a presenter copy, uncomment the following line and compile twice.
+% \def\Presenter{1}
+% The presentation numbers come from the supplied seed-7 validation report
+% with 533 valid QM9 outputs and 199 exact SBM-50 copies. The repository's
+% earlier 439-valid-output run is a separate fit and is not plotted here.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,booktabs,tikz}
+\usetikzlibrary{arrows.meta,calc}
+\usepackage{pgfpages}
+\setbeamertemplate{navigation symbols}{}
+\hyphenpenalty=10000\exhyphenpenalty=10000
+\setbeamertemplate{footline}{}
+\setbeamertemplate{headline}{}
+\definecolor{Ink}{HTML}{112D40}
+\definecolor{Night}{HTML}{0B2738}
+\definecolor{Slate}{HTML}{425F70}
+\definecolor{Teal}{HTML}{006C68}
+\definecolor{Ice}{HTML}{5CE3C2}
+\definecolor{Apricot}{HTML}{FFB277}
+\definecolor{Clay}{HTML}{A94715}
+\definecolor{Amber}{HTML}{E8A75C}
+\definecolor{Mist}{HTML}{DDE6EB}
+\definecolor{Rule}{HTML}{C7D5DB}
+\definecolor{Sea}{HTML}{277C86}
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\setbeamercolor{itemize item}{fg=Teal}
+\hypersetup{pdftitle={Curvature-guided flow matching for attributed graphs},
+  pdfsubject={Single-seed proof of concept on SBM-50 and QM9},pdfauthor={},
+  colorlinks=true,urlcolor=Teal,linkcolor=Teal}
+\title{Curvature-guided flow matching for attributed graphs}
+% Optional. Set these here if a presenter name and date should appear on the cover.
+\newcommand{\PresenterName}{}
+\newcommand{\TalkDate}{}
+
+% The presenter copy always keeps the widescreen layout. For A4, the
+% logical page has the same width and a taller canvas; pgfpages then scales
+% the whole page uniformly to 297 mm by 210 mm.
+\newcommand{\layoutvalue}[2]{#1}
+\ifdefined\Presenter
+  \setbeameroption{show notes on second screen=right}
+\else
+  \setbeameroption{hide notes}
+  \ifdefined\PrintAIV
+    \geometry{paperwidth=16cm,paperheight=11.313131cm}
+    \pgfpagesuselayout{resize to}[a4paper,landscape]
+    \renewcommand{\layoutvalue}[2]{#2}
+  \fi
+\fi
+\newlength{\verticalunit}
+\setlength{\verticalunit}{\dimexpr\paperheight/9\relax}
+\newcommand{\fs}[1]{\fontsize{#1}{\dimexpr #1pt*5/4\relax}\selectfont}
+\setbeamertemplate{note page}{%
+  \vspace*{.56cm}\noindent\hspace*{-.15cm}%
+  \begin{minipage}[t]{14cm}
+    \raggedright\color{Ink}\fs{10}
+    \insertnote
+  \end{minipage}}
+\newcommand{\talk}[3]{%
+  \note{\textbf{\color{Teal}\fs{14}#1}\par\vspace{3.5mm}
+    \textbf{Notes}\par\vspace{1.2mm}#2\par\vspace{4mm}
+    \textbf{Sources}\par\vspace{1.2mm}{\fs{9}\color{Slate}#3\par}}}
+\newcommand{\cue}[1]{\par\noindent\hangindent=1.2em\hangafter=1%
+  \makebox[1.2em][l]{\color{Teal}\raisebox{.17em}{\rule{.30em}{.30em}}}#1\par\vspace{1.4mm}}
+% pdfLaTeX places note-page annotations in the left half of a pgfpages
+% spread. Offset the link only so it covers the visible right-hand text.
+\newcommand{\noteref}[2]{\leavevmode
+  \rlap{\hspace*{16cm}\href{#1}{\phantom{#2}}}%
+  \textcolor{Teal}{\mbox{#2}}}
+\newcommand{\accented}[1]{{\bfseries\color{Teal}#1}}
+\newcommand{\hot}[1]{{\bfseries\color{Clay}#1}}
+\newcommand{\sourcefile}[1]{{\texttt{\detokenize{#1}}}}
+% Use the same 16 by 9 coordinate grid for either paper size.
+\newcommand{\canvas}{\begin{tikzpicture}[remember picture,overlay,inner sep=0pt,
+    outer sep=0pt,line cap=round,line join=round,text=Ink]
+    \begin{scope}[shift={(current page.north west)},x=1cm,y=-\verticalunit]}
+\newcommand{\finishcanvas}{\end{scope}\end{tikzpicture}}
+\newcommand{\txt}[5]{\node[anchor=north west,text width=#3cm,align=left,
+    font=\fs{#4}] at ({#1},{#2}) {#5};}
+\newcommand{\labelat}[4]{\node[anchor=north west,font=\fs{#3}] at ({#1},{#2}) {#4};}
+\newcommand{\rightat}[4]{\node[anchor=north east,font=\fs{#3}] at ({#1},{#2}) {#4};}
+\newcommand{\midat}[4]{\node[anchor=north,font=\fs{#3},align=center] at ({#1},{#2}) {#4};}
+\newcommand{\heading}[2]{%
+   \labelat{.76}{.48}{16.5}{\bfseries #1}
+   \txt{.78}{1.36}{14.45}{10}{\color{Slate}#2}}
+\newcommand{\foot}[1]{%
+   \labelat{.78}{8.37}{7.5}{\color{Slate}\itshape #1}
+   \rightat{15.20}{8.37}{7.5}{\bfseries\color{Slate}\insertframenumber}}
+\newcommand{\underhead}[4]{%
+    \labelat{#1}{#2}{10.5}{\textbf{#4}}
+    \draw[Rule,line width=.55pt] (#1,{#2+.54}) -- ++(#3,0);}
+\newcommand{\steptext}[5]{%
+    \labelat{#1}{#2}{11}{\accented{#3}}
+    \txt{#1+.72}{#2}{#4}{10}{#5}}
+\newcommand{\cellhead}[1]{\color{Slate}\bfseries #1}
+\newcommand{\tablefont}{\fs{10}\renewcommand{\arraystretch}{\layoutvalue{1.46}{1.81}}\setlength{\tabcolsep}{1.7mm}}
+% Graph data for the cover. This is graph 9 (zero-based archive index)
+% from the selected SBM-50 training subset, with a spring layout.
+% The two node colors encode observed roles. Edge shades encode edge types.
+\def\VertexData{0/1.791/5.177/Ice,1/3.184/0.526/Apricot,2/4.340/5.609/Ice,3/2.319/2.512/Apricot,4/2.951/6.346/Ice,5/6.050/3.499/Ice,6/4.100/6.288/Ice,7/3.484/1.853/Apricot,8/5.193/5.430/Ice,9/3.863/4.154/Ice,10/1.838/3.079/Apricot,11/2.152/0.481/Apricot,12/3.943/0.102/Ice,13/3.268/3.252/Apricot,14/3.530/2.303/Ice,15/4.433/5.044/Ice,16/0.979/2.717/Apricot,17/5.862/5.092/Ice,18/3.447/4.336/Apricot,19/5.066/3.939/Ice,20/3.581/1.324/Apricot,21/4.545/4.628/Ice,22/4.311/1.220/Apricot,23/1.816/1.862/Apricot,24/2.684/5.345/Ice,25/3.512/3.754/Ice,26/0.361/1.351/Apricot,27/3.836/2.092/Apricot,28/2.628/3.047/Apricot,29/1.345/1.693/Apricot,30/2.328/3.231/Ice,31/1.811/2.375/Apricot,32/4.703/1.618/Apricot,33/2.291/1.544/Apricot,34/4.344/2.378/Apricot,35/3.853/3.339/Apricot,36/4.825/6.356/Ice,37/4.526/4.091/Ice,38/3.500/6.550/Ice,39/5.235/3.356/Ice,40/4.938/5.872/Ice,41/2.412/4.544/Ice,42/2.696/1.060/Apricot,43/3.442/5.574/Ice,44/0.000/0.000/Apricot,45/3.615/5.957/Ice,46/5.166/4.539/Ice,47/2.798/1.892/Apricot,48/5.944/4.310/Ice,49/3.888/4.739/Apricot}
+\def\FirstEdges{0/16,0/24,0/30,1/22,1/31,1/34,1/47,2/4,2/6,2/9,2/17,2/21,2/37,3/7,3/16,3/29,3/31,3/33,3/42,4/9,4/41,4/43,5/17,5/37,5/46,5/48,6/21,6/40,6/45,7/12,7/18,7/27,7/32,7/35,8/9,8/37,9/37,9/38,9/41,9/45,9/48,9/49,10/16,10/29,10/31,10/34,11/16,11/20,11/42,11/47,12/32,13/27,13/33,14/19,14/30,14/39,15/17,15/24,15/25,15/39,15/46,16/29,17/39,18/19,18/23,18/43,19/36,20/35,20/42,23/26,23/29,23/44,24/25,24/38,25/34,25/43,26/29,27/33,27/35,27/42,28/42,28/47,29/31,29/33,29/47,32/39,33/42,34/46,36/38,37/40,37/43,38/43,38/45,46/48}
+\def\SecondEdges{0/6,1/42,2/25,2/49,3/9,3/14,3/41,4/45,5/34,6/8,6/46,7/14,7/28,8/15,8/48,8/49,9/18,9/20,9/22,9/25,9/30,9/46,10/28,10/41,11/12,11/29,12/34,13/18,13/21,13/28,13/49,14/20,14/22,14/23,14/28,14/32,14/42,14/47,15/18,15/21,15/35,15/36,15/43,17/19,17/40,18/38,18/40,19/34,19/48,20/22,20/27,21/27,21/36,21/46,22/34,23/25,23/42,24/28,24/41,25/32,26/31,28/41,29/30,30/33,30/35,30/47,31/49,35/37,35/45,36/49,37/47,39/48,39/49,40/49,41/49,45/49,46/49}
+\newcommand{\traininggraph}{%
+  \begin{scope}[shift={(8.98,\layoutvalue{1.09}{1.79})},y=-1cm]
+   \foreach \i/\xx/\yy/\clr in \VertexData {\coordinate (v\i) at (\xx,\yy);}
+   \foreach \i/\j in \SecondEdges {\draw[Apricot!53!Night,line width=.38pt] (v\i)--(v\j);}
+   \foreach \i/\j in \FirstEdges {\draw[Ice!54!Night,line width=.48pt] (v\i)--(v\j);}
+   \foreach \i/\xx/\yy/\clr in \VertexData {
+      \filldraw[fill=\clr,draw=Night,line width=.78pt] (v\i) circle[radius=3pt];}
+  \end{scope}}
+% Two traces copied from the validation report's SVG plots. Each contains
+% 200 points in the original (480 x 54) plotting space, rounded by the report.
+% No attempt is made to reconstruct a higher-precision training log.
+\def\SbmLoss{
+  (0.0,0.0) (2.4,3.7) (4.8,4.7) (7.2,4.4) (9.6,6.0) (12.1,5.2) (14.5,5.3) (16.9,5.3) (19.3,5.2) (21.7,5.6) 
+  (24.1,6.7) (26.5,6.2) (28.9,7.3) (31.4,6.9) (33.8,7.0) (36.2,7.0) (38.6,6.3) (41.0,7.7) (43.4,6.8) (45.8,8.5) 
+  (48.2,7.2) (50.7,8.3) (53.1,8.5) (55.5,8.6) (57.9,8.2) (60.3,9.6) (62.7,10.3) (65.1,8.9) (67.5,11.2) (69.9,11.9) 
+  (72.4,13.6) (74.8,14.9) (77.2,15.3) (79.6,16.8) (82.0,16.0) (84.4,14.9) (86.8,18.1) (89.2,17.4) (91.7,16.9) (94.1,20.9) 
+  (96.5,18.0) (98.9,21.2) (101.3,21.7) (103.7,22.6) (106.1,22.6) (108.5,22.8) (111.0,23.4) (113.4,24.5) (115.8,22.3) (118.2,23.8) 
+  (120.6,26.0) (123.0,26.0) (125.4,26.6) (127.8,28.4) (130.3,25.9) (132.7,27.5) (135.1,27.2) (137.5,26.7) (139.9,27.5) (142.3,27.5) 
+  (144.7,27.3) (147.1,27.9) (149.5,28.7) (152.0,29.2) (154.4,29.0) (156.8,29.6) (159.2,28.6) (161.6,30.1) (164.0,29.2) (166.4,29.1) 
+  (168.8,28.1) (171.3,30.3) (173.7,29.6) (176.1,30.3) (178.5,29.8) (180.9,29.5) (183.3,29.6) (185.7,28.9) (188.1,28.3) (190.6,29.0) 
+  (193.0,28.8) (195.4,29.9) (197.8,29.9) (200.2,28.7) (202.6,28.8) (205.0,28.0) (207.4,29.1) (209.8,29.4) (212.3,26.5) (214.7,26.9) 
+  (217.1,28.4) (219.5,29.4) (221.9,29.8) (224.3,30.5) (226.7,30.4) (229.1,31.2) (231.6,30.9) (234.0,30.7) (236.4,29.8) (238.8,29.0) 
+  (241.2,29.5) (243.6,29.8) (246.0,30.8) (248.4,31.1) (250.9,30.4) (253.3,27.2) (255.7,28.4) (258.1,30.1) (260.5,29.7) (262.9,28.1) 
+  (265.3,31.0) (267.7,30.4) (270.2,31.0) (272.6,31.6) (275.0,30.9) (277.4,31.1) (279.8,31.3) (282.2,31.3) (284.6,31.3) (287.0,30.9) 
+  (289.4,32.9) (291.9,30.8) (294.3,30.6) (296.7,28.7) (299.1,30.0) (301.5,30.9) (303.9,30.8) (306.3,31.3) (308.7,29.7) (311.2,31.8) 
+  (313.6,31.4) (316.0,29.7) (318.4,30.1) (320.8,31.3) (323.2,30.5) (325.6,30.2) (328.0,31.6) (330.5,32.4) (332.9,31.1) (335.3,32.0) 
+  (337.7,32.6) (340.1,31.2) (342.5,30.2) (344.9,28.5) (347.3,29.0) (349.7,30.3) (352.2,31.5) (354.6,31.0) (357.0,32.3) (359.4,32.4) 
+  (361.8,31.2) (364.2,30.4) (366.6,25.9) (369.0,30.7) (371.5,30.0) (373.9,32.4) (376.3,32.6) (378.7,31.9) (381.1,32.4) (383.5,31.7) 
+  (385.9,31.6) (388.3,29.2) (390.8,31.4) (393.2,31.5) (395.6,31.0) (398.0,31.6) (400.4,30.9) (402.8,31.8) (405.2,31.5) (407.6,31.9) 
+  (410.1,31.0) (412.5,32.7) (414.9,32.6) (417.3,31.8) (419.7,31.7) (422.1,32.0) (424.5,33.6) (426.9,31.4) (429.3,29.6) (431.8,31.1) 
+  (434.2,32.1) (436.6,30.3) (439.0,31.2) (441.4,31.1) (443.8,32.0) (446.2,31.3) (448.6,30.7) (451.1,30.9) (453.5,32.4) (455.9,31.9) 
+  (458.3,32.9) (460.7,31.9) (463.1,32.6) (465.5,32.1) (467.9,32.9) (470.4,32.0) (472.8,32.9) (475.2,30.2) (477.6,32.5) (480.0,31.1)}
+\def\QmLoss{
+  (0.0,0.0) (2.4,4.9) (4.8,6.4) (7.2,5.3) (9.6,6.1) (12.1,6.1) (14.5,5.7) (16.9,5.7) (19.3,7.1) (21.7,6.8) 
+  (24.1,6.0) (26.5,6.5) (28.9,7.1) (31.4,8.0) (33.8,8.2) (36.2,8.3) (38.6,7.4) (41.0,8.9) (43.4,9.8) (45.8,10.8) 
+  (48.2,10.3) (50.7,11.4) (53.1,12.6) (55.5,13.8) (57.9,12.7) (60.3,13.4) (62.7,14.5) (65.1,14.8) (67.5,15.9) (69.9,15.5) 
+  (72.4,16.5) (74.8,17.0) (77.2,17.3) (79.6,17.4) (82.0,18.0) (84.4,18.6) (86.8,19.7) (89.2,20.8) (91.7,20.1) (94.1,21.4) 
+  (96.5,21.7) (98.9,22.7) (101.3,21.9) (103.7,23.0) (106.1,22.7) (108.5,23.7) (111.0,23.9) (113.4,24.5) (115.8,24.8) (118.2,24.3) 
+  (120.6,24.3) (123.0,25.4) (125.4,24.7) (127.8,26.7) (130.3,26.6) (132.7,25.9) (135.1,26.2) (137.5,27.4) (139.9,27.1) (142.3,27.6) 
+  (144.7,28.0) (147.1,27.8) (149.5,27.5) (152.0,27.9) (154.4,27.6) (156.8,28.1) (159.2,28.4) (161.6,29.7) (164.0,29.7) (166.4,29.0) 
+  (168.8,29.8) (171.3,29.2) (173.7,29.4) (176.1,30.9) (178.5,28.9) (180.9,30.7) (183.3,30.1) (185.7,30.4) (188.1,30.0) (190.6,29.7) 
+  (193.0,29.0) (195.4,29.5) (197.8,30.1) (200.2,31.0) (202.6,30.0) (205.0,30.4) (207.4,31.0) (209.8,30.8) (212.3,31.2) (214.7,30.3) 
+  (217.1,31.0) (219.5,32.1) (221.9,31.0) (224.3,33.1) (226.7,31.0) (229.1,31.4) (231.6,31.3) (234.0,32.2) (236.4,31.8) (238.8,31.8) 
+  (241.2,30.7) (243.6,31.8) (246.0,31.3) (248.4,32.2) (250.9,31.6) (253.3,31.6) (255.7,32.2) (258.1,31.6) (260.5,32.0) (262.9,31.9) 
+  (265.3,32.2) (267.7,32.3) (270.2,33.3) (272.6,32.3) (275.0,32.5) (277.4,33.1) (279.8,32.9) (282.2,31.8) (284.6,32.4) (287.0,32.8) 
+  (289.4,32.8) (291.9,32.7) (294.3,33.0) (296.7,33.3) (299.1,32.9) (301.5,32.5) (303.9,33.6) (306.3,32.5) (308.7,33.1) (311.2,33.2) 
+  (313.6,33.0) (316.0,34.0) (318.4,33.3) (320.8,34.2) (323.2,32.7) (325.6,33.8) (328.0,33.5) (330.5,33.9) (332.9,33.8) (335.3,33.9) 
+  (337.7,33.5) (340.1,34.4) (342.5,34.6) (344.9,33.3) (347.3,33.5) (349.7,34.4) (352.2,33.4) (354.6,34.4) (357.0,34.7) (359.4,33.3) 
+  (361.8,33.3) (364.2,34.5) (366.6,34.0) (369.0,34.2) (371.5,34.5) (373.9,33.5) (376.3,34.3) (378.7,34.9) (381.1,34.8) (383.5,34.7) 
+  (385.9,34.5) (388.3,35.0) (390.8,34.8) (393.2,34.4) (395.6,34.6) (398.0,34.7) (400.4,34.4) (402.8,34.6) (405.2,33.6) (407.6,34.4) 
+  (410.1,33.9) (412.5,34.7) (414.9,35.9) (417.3,35.5) (419.7,34.9) (422.1,34.9) (424.5,35.7) (426.9,35.1) (429.3,35.4) (431.8,35.0) 
+  (434.2,35.2) (436.6,36.0) (439.0,35.5) (441.4,35.8) (443.8,34.9) (446.2,35.8) (448.6,35.7) (451.1,35.4) (453.5,35.6) (455.9,36.3) 
+  (458.3,36.5) (460.7,36.7) (463.1,35.7) (465.5,35.7) (467.9,36.0) (470.4,35.7) (472.8,35.5) (475.2,35.1) (477.6,35.9) (480.0,36.4)}
+\newcommand{\curve}[5]{%
+  \begin{scope}[shift={(#1,3.00)}]
+    \foreach \y in {0,1.03,2.06}{\draw[Rule,line width=.35pt] (0,\y)--(5.66,\y);}
+    \draw[Ink,line width=.5pt] (0,0)--(0,2.06)--(5.66,2.06);
+    \begin{scope}[x=.01179166667cm,y=-.03814814815\verticalunit]
+      \draw[#2,line width=.88pt] plot coordinates {#3};
+    \end{scope}
+    \fill[#2] (0,0) circle[radius=1.9pt];
+    \fill[#2] (5.66,{2.06*(1-#5/#4)}) circle[radius=1.9pt];
+    \rightat{-.14}{-.13}{8}{\color{Slate}#4}
+    \rightat{-.14}{1.94}{8}{\color{Slate}0}
+    \midat{0}{2.24}{8}{1}
+    \midat{2.83}{2.24}{8}{Epoch}
+    \midat{5.66}{2.24}{8}{200}
+    \rightat{5.63}{2.06*(1-#5/#4)-.48}{9}{\bfseries\color{#2}#5}
+  \end{scope}}
+
+\begin{document}
+% 1. Cover
+\begin{frame}[plain]
+\canvas
+  \fill[Night] (0,0) rectangle (16,9);
+  \traininggraph
+  \labelat{.86}{1.06}{9.5}{\color{Ice}\bfseries RESEARCH PROOF OF CONCEPT}
+  \txt{.82}{\layoutvalue{2.20}{2.46}}{8.05}{22}{\color{white}\bfseries Curvature-guided\\[.4mm]flow matching for\\[.4mm]attributed graphs}
+  \txt{.87}{\layoutvalue{5.78}{5.55}}{7.65}{12}{\color{white}A single-seed study of SBM-50 and QM9}
+  \labelat{.87}{7.20}{10}{\color{Ice}\PresenterName}
+  \labelat{.87}{7.82}{9}{\color{white}\itshape\TalkDate}
+\finishcanvas
+\talk{Opening question}{
+  \cue{How much can a learned flow improve a graph that already has the requested degrees? We tested that question on a synthetic network and on molecules.}
+  \cue{The cover shows a real training example from the synthetic dataset. Colors distinguish the observed node roles and the two edge categories.}
+}{
+  \cue{SBM-50 training archive, graph index 9. The graph contains 50 nodes and 171 edges.}
+  \cue{The AF4 validation report for seed 7 supplies every reported outcome in this talk.}
+}
+\end{frame}
+
+% 2. Study question and paired design
+\begin{frame}[plain]
+\canvas
+\heading{What does the flow add to its starting graph?}{We compare every generated graph with the exact graph that entered the flow}
+\underhead{.79}{2.26}{6.68}{Starting graph}
+\underhead{8.34}{2.26}{6.82}{Generated graph}
+\txt{.79}{3.12}{6.67}{11}{We sample a degree sequence from the training set and build a connected graph with node and edge labels.}
+\txt{8.34}{3.12}{6.78}{11}{The trained flow updates the node and edge states. We decode the final labels and check what changed.}
+\draw[Teal,line width=.9pt,-{Stealth[length=2.2mm]}] (7.49,3.89)--(8.04,3.89);
+\underhead{.79}{5.28}{14.37}{Two comparisons answer different questions}
+\txt{.79}{6.13}{6.68}{10.5}{\accented{Distribution quality}\\[1mm]Which set of graphs more closely resembles the validation data?}
+\txt{8.34}{6.13}{6.8}{10.5}{\accented{Source copying}\\[1mm]How often do all labels and edges stay identical in the same node order?}
+\foot{The starting graph already uses curvature. A separate comparison must isolate its effect.}
+\finishcanvas
+\talk{Why keep the source?}{
+  \cue{The baseline is the fully labeled graph after curvature-guided rewiring. Comparing with this baseline controls for the sampled degree sequence and the initialization.}
+  \cue{Distribution scores compare populations. The exact-copy check compares individual pairs, so it can reveal a model that simply returns its input.}
+}{
+  \cue{\sourcefile{scripts/run_poc.py}, paired scoring and copy counts.}
+  \cue{\sourcefile{categorical_pipeline.py}, checkpoint sampling and storage of each initial graph.}
+}
+\end{frame}
+
+% 3. Worked example of a legal two-edge switch
+\begin{frame}[plain]
+\canvas
+\heading{The same degrees can hide different local structures}{Augmented Forman curvature (AF4) captures how many short cycles pass through an edge}
+\midat{8}{2.14}{13}{\(\displaystyle \mathrm{AF4}(u,v)=4-d_u-d_v+3T_{uv}+2Q_{uv}\)}
+\midat{8}{2.91}{9.5}{\color{Slate}\(T_{uv}\) counts triangles and \(Q_{uv}\) counts four-cycles containing the edge.}
+\foreach \x/\out/\inr in {4.16/1.95/.86,11.78/.78/1.99}{
+  \begin{scope}[shift={(\x,4.93)}]
+  \coordinate (A) at (-\out,0); \coordinate (B) at (\out,0);
+  \coordinate (C) at (-\inr,-.93); \coordinate (D) at (-\inr,.93);
+  \coordinate (E) at (\inr,-.93); \coordinate (F) at (\inr,.93);
+  \draw[Slate,line width=1pt] (C)--(A)--(D) (E)--(B)--(F);
+  \draw[Teal,line width=2.2pt] (A)--(B);
+  \ifdim\x pt<8pt
+    \draw[Clay,line width=1.35pt] (C)--(E) (D)--(F);
+  \else
+    \draw[Clay,line width=1.35pt] (C)--(D) (E)--(F);
+  \fi
+  \foreach \n in {C,D,E,F}{
+    \node[circle,draw=Slate,fill=white,line width=.65pt,minimum size=.52cm,font=\fs{9}\bfseries] at (\n) {\n};}
+  \foreach \n in {A,B}{
+    \node[circle,fill=Teal,text=white,minimum size=.56cm,font=\fs{9}\bfseries] at (\n) {\n};}
+  \end{scope}}
+\midat{4.16}{6.47}{11}{\textbf{Two four-cycles contain \(AB\)}}
+\midat{11.78}{6.47}{11}{\textbf{A bridge joins two triangles}}
+\midat{4.16}{7.13}{11}{\(4-3-3+2(2)=\)\accented{\(+2\)}}
+\midat{11.78}{7.13}{11}{\(4-3-3+2(0)=\)\accented{\(-2\)}}
+\foot{In this example the orange edges change from \(CE\) and \(DF\) to \(CD\) and \(EF\).}
+\finishcanvas
+\talk{What curvature captures}{
+  \cue{AF4 is augmented Forman curvature through four-cycles. The implementation counts four-cycles even when they have a chord.}
+  \cue{A and B each have degree three. Every other vertex has degree two. On the right there are triangles, but neither contains the green edge. This distinction explains why the edge score falls by four.}
+}{
+  \cue{Worked example using \sourcefile{curvature.py}, function \sourcefile{af4_matrix}.}
+  \cue{\noteref{https://arxiv.org/abs/2306.06474}{Fesser et al. (2024), Augmentations of Forman's Ricci Curvature}. The displayed formula follows the implementation's cycle convention.}
+}
+\end{frame}
+
+% 4. B2 source construction
+\begin{frame}[plain]
+\canvas
+\heading{How curvature guides the starting graph}{Our B2 model uses target degrees in training and samples stored degrees during generation}
+\steptext{.80}{2.35}{1}{6.3}{\textbf{Predict curvature}\\[1mm]A network maps the degree sequence to a sorted list of expected edge curvatures.}
+\steptext{.80}{4.26}{2}{6.3}{\textbf{Build a connected graph}\\[1mm]Randomized Havel--Hakimi realizes the degrees. We sample each node label conditional on its degree.}
+\steptext{.80}{6.41}{3}{6.3}{\textbf{Rewire and label edges}\\[1mm]We favor swaps with lower scores, then sample edge types from endpoint labels.}
+\underhead{8.36}{2.32}{6.76}{How B2 scores a candidate graph}
+\midat{11.72}{3.20}{12}{\(\displaystyle S(G)=\frac{L_{\mathrm{AF4}}}{s_{\mathrm{AF4}}}+
+            \frac{L_{\mathrm{mix}}}{s_{\mathrm{mix}}}\)}
+\txt{8.36}{4.49}{6.76}{10}{\accented{Curvature error} measures the mean squared gap between the candidate and predicted profiles.}
+\txt{8.36}{6.07}{6.76}{10}{\accented{Mixing error} measures how far the frequencies of connected label pairs differ from training frequencies.}
+\foot{We estimate both scales \(s_{\mathrm{AF4}}\) and \(s_{\mathrm{mix}}\) from training data. Every legal switch preserves degrees and connectivity.}
+\finishcanvas
+\talk{Source initialization}{
+  \cue{During ten pretraining epochs a degree encoder learns to predict each graph's sorted curvature profile by mean squared error. We then freeze this predictor. The target graph's actual curvature is unavailable at generation.}
+  \cue{B2 samples node labels before rewiring. It scores up to three candidates per round over four rounds. It accepts improvements and occasionally accepts a worse candidate, with temperature 0.1.}
+  \cue{The two training scales are the pooled AF4 variance and mean mixing error. The mixing weight is one.}
+}{
+  \cue{\sourcefile{categorical.py}, functions \sourcefile{build_source} and \sourcefile{fit_priors}.}
+  \cue{\sourcefile{models.py}, \sourcefile{ProfilePredictor}. POC settings in \sourcefile{configs/poc/base.yaml}.}
+}
+\end{frame}
+
+% 5. Training correspondence
+\begin{frame}[plain]
+\canvas
+\heading{How do we match nodes during training?}{Fused Gromov--Wasserstein (FGW) alignment combines graph distances with node labels}
+\underhead{.79}{2.30}{6.78}{A four-node example}
+\labelat{.79}{3.15}{9.5}{\color{Slate}Source node IDs}
+\labelat{.79}{6.45}{9.5}{\color{Slate}Target IDs in the matched order}
+\foreach \yy in {4.06,5.76}{
+   \draw[Slate,line width=1pt] (1.33,\yy)--(6.97,\yy);}
+\foreach \xx/\s/\t/\col in {1.33/1/4/Teal,3.21/2/2/Clay,5.09/3/3/Teal,6.97/4/1/Clay}{
+  \draw[Slate,densely dashed,line width=.68pt] (\xx,4.50)--(\xx,5.32);
+  \node[fill=\col,circle,minimum size=.76cm,text=white,font=\fs{11}\bfseries] at (\xx,4.06) {\s};
+  \node[fill=\col,circle,minimum size=.76cm,text=white,font=\fs{11}\bfseries] at (\xx,5.76) {\t};
+}
+\labelat{.79}{7.13}{9.5}{\color{Slate}Colors show categories. Numbers show node IDs.}
+\underhead{8.27}{2.30}{6.90}{The alignment rule}
+\txt{8.27}{3.12}{6.92}{10.5}{\textbf{Degree constraint}\\[.8mm]Only nodes of equal degree can match.}
+\txt{8.27}{4.38}{6.92}{10.5}{\textbf{Matching cost}\\[.8mm]We penalize disagreement in shortest-path distances and mismatched node categories.}
+\txt{8.27}{6.10}{6.92}{10.5}{\textbf{One shared permutation}\\[.8mm]We reorder the target's node labels and both axes of its edge matrix together.}
+\foot{Generation uses the trained model and degree sequences from training. It requires no target graph or alignment.}
+\finishcanvas
+\talk{Node correspondence}{
+  \cue{Node IDs are arbitrary. In this example, source node 1 corresponds to target node 4. Matching IDs directly would turn a relabeling into an apparent structural change.}
+  \cue{The solver uses uniform node mass and a squared distance distortion term. It adds a mismatch penalty of weight one. After up to six iterations, Hungarian assignment rounds the plan within degree groups. One refinement pass follows.}
+  \cue{A category mismatch has a finite cost since the two graphs may have different category counts.}
+}{
+  \cue{\noteref{https://proceedings.mlr.press/v97/titouan19a.html}{Optimal Transport for Structured Data with Application on Graphs, ICML 2019}.}
+  \cue{\sourcefile{alignment.py} and \sourcefile{categorical.py}, function \sourcefile{align_pair}. The path diagram illustrates the permutation.}
+}
+\end{frame}
+
+% 6. Velocity network
+\begin{frame}[plain]
+\canvas
+\heading{One network predicts changes to nodes and edges}{The network takes the current graph state, the requested degrees and time as inputs}
+\underhead{.79}{2.27}{6.81}{Messages by edge type}
+\underhead{8.29}{2.27}{6.88}{Two prediction heads}
+\begin{scope}[shift={(4.14,4.63)}]
+  \coordinate (i) at (0,0);
+  \coordinate (a) at (-2.22,-.96);
+  \coordinate (b) at (-2.22,.96);
+  \coordinate (c) at (2.22,-.96);
+  \coordinate (d) at (2.22,.96);
+  \foreach \v in {a,d}{
+    \draw[Teal,line width=1.3pt,-{Stealth[length=2.3mm]},shorten >=14pt] (\v)--(i);}
+  \foreach \v in {b,c}{
+    \draw[Clay,dashed,line width=1.3pt,-{Stealth[length=2.3mm]},shorten >=14pt] (\v)--(i);}
+  \foreach \v/\l in {a/1,b/2,c/3,d/4}{
+    \node[circle,minimum size=.63cm,draw=Slate,fill=white,font=\fs{10}] at (\v) {\l};}
+  \node[circle,minimum size=.83cm,fill=Ink,text=white,font=\fs{11}] at (i) {\(i\)};
+\end{scope}
+\draw[Teal,line width=1.3pt] (1.28,6.32)--(1.96,6.32);
+\labelat{2.13}{6.16}{9.5}{Edge type 1}
+\draw[Clay,dashed,line width=1.3pt] (4.55,6.32)--(5.23,6.32);
+\labelat{5.40}{6.16}{9.5}{Edge type 2}
+\txt{.80}{6.97}{6.78}{10}{Each layer combines messages from neighbors separately for each edge type.}
+\txt{8.29}{3.18}{6.88}{10.5}{\accented{Node prediction}\\[1mm]The updated representation of node \(i\) determines how its category scores change.}
+\txt{8.29}{5.18}{6.88}{10.5}{\accented{Pair prediction}\\[1mm]For each pair, the network combines both endpoints with the current edge state and two-step paths. It predicts a change for every class, including no edge.}
+\foot{An SBM-50 graph has 50 node predictions and \(50\times49/2=1{,}225\) unordered pair predictions per step.}
+\finishcanvas
+\talk{Inside the graph network}{
+  \cue{The drawing follows messages into a single node. The solid and dashed lines illustrate two edge types. Each node receives messages, and the two layers share the same hidden width of 32.}
+  \cue{The pair head combines the sum and absolute difference of the two endpoint representations. This keeps the prediction identical when we reverse an undirected pair.}
+  \cue{Every possible pair contributes to the pair loss. In a sparse graph most pairs have no edge. Whether that contributes to copying is a hypothesis we can test.}
+}{
+  \cue{\sourcefile{flows.py}, class \sourcefile{GraphFlow}, methods \sourcefile{forward} and \sourcefile{_pairs}. Model settings in \sourcefile{configs/poc/base.yaml}.}
+}
+\end{frame}
+
+% 7. What the continuous model learns
+\begin{frame}[plain]
+\canvas
+\heading{How the flow learns and samples graphs}{One-hot vectors encode node and pair categories at both ends of the training path}
+\underhead{.79}{2.29}{6.83}{Training on aligned graphs}
+\underhead{8.29}{2.29}{6.88}{Sampling from the trained model}
+\txt{.79}{3.12}{6.85}{10}{The source \(Z_0\) and aligned target \(Z_1\) define a straight path at time \(t\).}
+\midat{4.16}{4.26}{12.5}{\(\displaystyle Z_t=(1-t)Z_0+tZ_1\)}
+\txt{.79}{5.32}{6.85}{10}{The network predicts the velocity \(Z_1-Z_0\). Node and pair errors have equal weight.}
+\midat{4.16}{6.63}{11.5}{\(\displaystyle \mathcal L_{\rm flow}=\tfrac12\mathrm{MSE}_{\rm nodes}+
+    \tfrac12\mathrm{MSE}_{\rm pairs}\)}
+\txt{8.29}{3.12}{6.88}{10}{The graph network uses the current state, time and requested degrees \(d\) to predict an update.}
+\midat{11.70}{4.59}{11.5}{\(\displaystyle Z_{t+h}=Z_t+h\,v_\theta(Z_t,t,d)\)}
+\txt{8.29}{5.68}{6.88}{10}{After \accented{50 Euler steps} of size \(h=1/50\), we take the highest-scoring category for each node and pair.}
+\txt{8.29}{7.13}{6.90}{9.5}{\hot{Decoding can change the requested degrees.}}
+\foot{The frozen AF4 predictor guides source construction. The flow loss contains only the two velocity errors.}
+\finishcanvas
+\talk{Two separate learning objectives}{
+  \cue{Each training example uses a random time in the unit interval. We sum squared errors across categories at each position, take separate averages over nodes and unordered pairs, then give each mean half the loss.}
+  \cue{At generation we start with the source alone. The learned velocity drives all 50 integration steps. We decode once, after the last step.}
+  \cue{An update can move a continuous score without changing the largest category. This is a possible explanation for copying that needs a direct test.}
+}{
+  \cue{\noteref{https://arxiv.org/abs/2210.02747}{Lipman et al., Flow Matching for Generative Modeling}.}
+  \cue{\sourcefile{flows.py}, functions \sourcefile{bridge}, \sourcefile{flow_losses}, \sourcefile{sample} and \sourcefile{decode}.}
+}
+\end{frame}
+
+% 8. Experimental design
+\begin{frame}[plain]
+\canvas
+\heading{Two datasets, one training protocol}{We train one model per dataset and score it on held-out validation graphs}
+\node[anchor=north west] at (.80,2.25) {\tablefont
+  \begin{tabular*}{14.36cm}{@{\extracolsep{\fill}}lrrrr@{}}
+  \cellhead{Dataset} & \cellhead{Nodes per graph} & \cellhead{Training} & \cellhead{Validation} & \cellhead{Draws}\\
+  \midrule
+  \textbf{SBM-50} & 50 & 64 & 160 & 200\\
+  \textbf{QM9} & 2--9 heavy atoms & 256 & 1,000 & 1,000\\
+  \bottomrule
+  \end{tabular*}};
+\txt{.80}{4.79}{6.78}{10}{\accented{SBM-50} has two equal communities, two noisy node roles and two edge types.}
+\txt{8.30}{4.79}{6.88}{10}{\accented{QM9} encodes element, charge and hydrogen count. It uses four bond types.}
+\underhead{.80}{6.29}{14.38}{Shared settings}
+\txt{.80}{7.09}{14.35}{10}{Seed 7, 10 AF4 pretraining epochs and 200 flow epochs. We used two message-passing layers of width 32, Adam with a learning rate of \(0.001\), and batches of eight graphs.}
+\foot{We used the final checkpoint for each model and kept both test sets separate.}
+\finishcanvas
+\talk{Scale and sampling}{
+  \cue{SBM stands for stochastic block model. Each block has 25 vertices. The expected degree is eight before conditioning on connectivity. The model sees only the noisy roles.}
+  \cue{The training pools contain 640 connected synthetic graphs and 119,800 QM9 records. We sampled 64 and 256 for this feasibility study. Those small subsets limit generalization.}
+  \cue{A QM9 node stores a single joint category. Hydrogen atoms do not appear as separate vertices, and this representation omits stereochemistry.}
+}{
+  \cue{\sourcefile{configs/poc/} and the categorical dataset configurations. Seed-7 validation report, sample counts.}
+  \cue{\noteref{https://pubmed.ncbi.nlm.nih.gov/25977779/}{Ramakrishnan et al. (2014), Quantum chemistry structures and properties of 134 kilo molecules}.}
+}
+\end{frame}
+
+% 9. Evaluation definitions
+\begin{frame}[plain]
+\canvas
+\heading{How we measure generation quality}{A smaller distance means closer agreement with validation graphs under that particular metric}
+\underhead{.79}{2.26}{6.79}{SBM-50 structure}
+\underhead{8.27}{2.26}{6.90}{QM9 chemistry}
+\txt{.79}{3.06}{6.78}{10}{We compute maximum mean discrepancy (MMD) on three graph descriptors.}
+\txt{.79}{4.36}{6.78}{10}{\accented{Degree} measures how many neighbors each node has.}
+\txt{.79}{5.53}{6.78}{10}{\accented{Clustering} measures how often a node's neighbors connect to each other.}
+\txt{.79}{6.77}{6.78}{10}{\accented{Orbit counts} describe 15 node roles in connected graphlets of size two to four.}
+\txt{8.27}{3.06}{6.91}{10}{\accented{NSPDK MMD\(^2\)} compares labeled graph neighborhoods. \accented{Fr\'echet ChemNet distance (FCD)} compares learned molecular features.}
+\txt{8.27}{4.82}{6.91}{10}{\textbf{Validity} is the share of all draws that are connected, pass RDKit checks and yield readable canonical SMILES.}
+\txt{8.27}{6.53}{6.91}{10}{\textbf{Uniqueness} is the distinct fraction of valid draws. \textbf{Novelty} is the share of those distinct molecules absent from training.}
+\foot{Higher validity, uniqueness and novelty are preferable. Both molecular distances include duplicate valid draws.}
+\finishcanvas
+\talk{How to interpret the scores}{
+  \cue{For degree and clustering, each graph contributes a normalized histogram. The clustering histogram has 20 bins. The orbit vector contains mean counts per node. Gaussian bandwidths are 1, 1 and 30 respectively.}
+  \cue{SBM uses the square root of biased empirical MMD squared. NSPDK is the neighborhood subgraph pairwise distance kernel. We use discrete EDeN features at complexity four and report linear-kernel MMD squared.}
+  \cue{FCD uses ChemNet v0.13. We apply no chemical repair and do not resample invalid outputs.}
+}{
+  \cue{\noteref{https://www.jmlr.org/papers/v13/gretton12a.html}{Gretton et al. (2012), MMD}. \noteref{https://icml.cc/Conferences/2010/papers/347.pdf}{Costa and De Grave (2010), NSPDK}. \noteref{https://arxiv.org/abs/1803.09518}{Preuer et al. (2018), FCD}.}
+  \cue{\sourcefile{poc_metrics.py}, \sourcefile{orbits.py} and \sourcefile{categorical_evaluation.py}.}
+}
+\end{frame}
+
+% 10. Original training traces, with a separate vertical scale per dataset
+\begin{frame}[plain]
+\canvas
+\heading{Loss fell on both datasets, but copying differed}{We counted exact copies of each labeled starting graph after decoding}
+\underhead{.79}{2.04}{6.80}{SBM-50 training loss}
+\underhead{8.28}{2.04}{6.90}{QM9 training loss}
+\curve{1.67}{Clay}{\SbmLoss}{0.552}{0.234}
+\curve{9.15}{Teal}{\QmLoss}{0.925}{0.301}
+\labelat{.79}{5.98}{17}{\hot{99.5\%}}
+\labelat{8.28}{5.98}{17}{\accented{3.3\%}}
+\txt{.79}{6.92}{6.80}{10.5}{The flow returned 199 of 200 graphs with every node and edge label unchanged.}
+\txt{8.28}{6.92}{6.90}{10.5}{The flow copied 33 of 1,000 molecules exactly and kept the same topology in 416.}
+\foot{The two training curves use separate vertical scales. Each spans all 200 epochs of the seed 7 run.}
+\finishcanvas
+\talk{What the training curves tell us}{
+  \cue{The loss measures velocity prediction on a continuous interpolation. The copy rate measures a decoded graph. A smaller loss can coexist with an unchanged final category at every position.}
+  \cue{On QM9, 416 outputs kept the source topology. Of those, 383 changed at least one node or edge category. The remaining 584 outputs changed the topology.}
+  \cue{These are comparisons with the paired source. They do not measure memorization of the training set.}
+}{
+  \cue{AF4 validation report, seed 7, training plots and paired-copy counts. Each trace reproduces all 200 SVG points with the original display precision.}
+}
+\end{frame}
+
+% 11. Synthetic results
+\begin{frame}[plain]
+\canvas
+\heading{Only one of 200 SBM-50 graphs changed}{Each population contains 200 draws. Both comparisons use the same 160 validation graphs}
+\node[anchor=north west] at (.80,2.13) {\tablefont\renewcommand{\arraystretch}{\layoutvalue{1.38}{1.70}}
+  \begin{tabular*}{14.35cm}{@{\extracolsep{\fill}}lrrr@{}}
+  \cellhead{Structural metric} & \cellhead{Source} & \cellhead{Flow} & \cellhead{Flow minus source}\\
+  \midrule
+  Degree MMD     & 0.011799 & 0.011853 & \(+0.000054\)\\
+  Clustering MMD & 0.091008 & 0.091022 & \(+0.000014\)\\
+  Orbit MMD      & 0.217136 & 0.216882 & \(-0.000254\)\\
+  \bottomrule
+  \end{tabular*}};
+\begin{scope}[shift={(.81,5.37)}]
+  \foreach \i in {0,...,199}{
+    \pgfmathsetmacro{\xx}{mod(\i,25)*.248}
+    \pgfmathsetmacro{\yy}{int(\i/25)*.235}
+    \ifnum\i=199 \fill[Clay] (\xx,\yy) rectangle ++(.206,.191);
+    \else \fill[Rule] (\xx,\yy) rectangle ++(.206,.191);\fi}
+\end{scope}
+\labelat{.81}{7.50}{9.5}{199 exact copies and \hot{1 changed graph}}
+\txt{8.09}{5.35}{7.08}{10.5}{The largest absolute MMD change was \textbf{0.000254}. The flow made little difference to structural quality.}
+\txt{8.09}{6.81}{7.08}{10}{All outputs stayed connected. In 199 draws, every node retained its requested degree.}
+\foot{Lower MMD means closer agreement with validation data. The grid shows counts without implying draw order.}
+\finishcanvas
+\talk{Little structural change on SBM-50}{
+  \cue{The source already matches its requested degrees by construction. The tiny changes across all three MMDs are consistent with 199 exact copies.}
+  \cue{Inspect the continuous scores before decoding. On pairs that need to change, does the score for the target category ever exceed the score for the source category?}
+  \cue{This result alone does not identify the cause of copying. A discrete flow with the same source inputs would test one possible explanation.}
+}{
+  \cue{AF4 validation report, SBM-50 results and source-copy diagnostics, seed 7. Differences use flow minus source.}
+}
+\end{frame}
+
+% 12. Main molecular metrics and equal-size sensitivity analysis
+\begin{frame}[plain]
+\canvas
+\heading{QM9 validity rose from 24.2\% to 53.3\%}{Both molecular distances also fell when we compared equal numbers of valid molecules}
+\node[anchor=north west] at (.80,2.06) {\tablefont\renewcommand{\arraystretch}{\layoutvalue{1.30}{1.60}}
+  \begin{tabular*}{14.35cm}{@{\extracolsep{\fill}}lrrr@{}}
+   \cellhead{QM9 metric} & \cellhead{Source} & \cellhead{Flow} & \cellhead{Flow minus source}\\
+   \midrule
+   NSPDK MMD\(^2\) & 0.017290 & \accented{0.009386} & \(-0.007904\)\\
+   FCD              & 8.043370 & \accented{6.157271} & \(-1.886099\)\\
+   Validity         & 24.2\% & \accented{53.3\%} & \(+29.1\) pp\\
+   Uniqueness       & 100\% & 100\% & 0 pp\\
+   Novelty          & 100\% & 100\% & 0 pp\\
+   \bottomrule
+  \end{tabular*}};
+\txt{.80}{6.28}{6.82}{10}{\textbf{All valid molecules}\\[1mm]We scored 242 valid sources and 533 valid outputs against the same 1,000 validation molecules.}
+\txt{8.26}{6.28}{6.90}{10}{\textbf{First 242 valid draws per group}\\[1mm]NSPDK MMD\(^2\) fell from 0.01729 to 0.01332. FCD fell from 8.043 to 6.671.}
+\foot{Rate changes use percentage points (pp). Novelty refers only to the 256 training molecules.}
+\finishcanvas
+\talk{Molecular distributions}{
+  \cue{Out of 1,000 attempts per group, the flow produced 291 more valid results. All 533 valid outputs were distinct and absent from the 256 training molecules.}
+  \cue{The primary comparison uses different numbers of valid molecules. Restricting each group to its first 242 valid draws preserves the improvement in both distances. This sensitivity check reuses the same draws.}
+  \cue{The small training subset makes novelty easier to achieve. The validity criterion also permits radicals.}
+}{
+  \cue{AF4 validation report, QM9 metrics and equal-size check, seed 7. The sampling order stays fixed for this check.}
+}
+\end{frame}
+
+% 13. Breakdown of all 1,000 attempts, categories are mutually exclusive
+\begin{frame}[plain]
+\canvas
+\heading{Only 10.7\% of QM9 draws were valid without radicals}{Of 533 valid flow outputs, 426 contained at least one radical}
+\foreach \xx/\clr/\captiontext in {.83/Teal/Valid without radicals,6.05/Amber/Valid with radicals,11.20/Mist/Invalid}{
+   \fill[\clr] (\xx,2.32) rectangle ++(.30,\layoutvalue{.30}{.24});
+   \labelat{\xx+.47}{2.30}{9.7}{\captiontext}}
+% Both bars span 1,000 draws. Rectangle widths use percentages, not valid-only rates.
+\foreach \yy/\kind/\a/\b/\p/\q/\r in {3.23/Source/.014/.242/1.4/22.8/75.8,4.50/Flow/.107/.533/10.7/42.6/46.7}{
+  \labelat{.82}{\yy+\layoutvalue{.21}{.25}}{10.5}{\textbf{\kind}}
+  \fill[Teal] (2.68,\yy) rectangle ({2.68+12.45*\a},{\yy+.82});
+  \fill[Amber] ({2.68+12.45*\a},\yy) rectangle ({2.68+12.45*\b},{\yy+.82});
+  \fill[Mist] ({2.68+12.45*\b},\yy) rectangle (15.13,{\yy+.82});
+  \midat{2.68+6.225*(\a+\b)}{\yy+\layoutvalue{.23}{.27}}{9.5}{\bfseries \q\%}
+  \midat{2.68+6.225*(1+\b)}{\yy+\layoutvalue{.23}{.27}}{9.5}{\bfseries \r\%}
+  \ifdim\a pt>.05pt
+    \midat{2.68+6.225*\a}{\yy+\layoutvalue{.24}{.28}}{8.5}{\color{white}\bfseries \p\%}
+  \else
+    \draw[Teal,line width=.58pt] (2.77,4.05)--(2.77,4.22)--(2.33,4.22);
+    \rightat{2.21}{4.06}{9.2}{\accented{1.4\%}}
+  \fi}
+\underhead{.83}{5.99}{6.73}{Valid outputs without radicals}
+\underhead{8.27}{5.99}{6.86}{What validity establishes}
+\txt{.83}{6.82}{6.73}{10}{The count rose from \accented{14 to 107} per 1,000 attempts, a gain of 9.3 percentage points.}
+\txt{8.27}{6.82}{6.86}{10}{RDKit can accept a molecule with unpaired electrons. Passing this check alone cannot establish chemical stability.}
+\foot{Each bar represents all 1,000 attempts. We kept failed draws in the denominator and applied no repairs.}
+\finishcanvas
+\talk{Interpret validity carefully}{
+  \cue{For the source, 14 outputs were valid without radicals, 228 were valid with radicals and 758 failed. For the flow those counts were 107, 426 and 467. Both rows sum to 1,000.}
+  \cue{Roughly four out of five valid flow outputs contained radicals. The 10.7 percent rate uses all draws as its denominator. It is an additional diagnostic and does not replace the declared validity metric.}
+  \cue{A future comparison should report the raw model separately from any constrained decoder.}
+}{
+  \cue{AF4 validation report, QM9 validity and radical counts. \sourcefile{poc_metrics.py} checks radical electrons on each sanitized atom.}
+}
+\end{frame}
+
+% 14. Conclusions and next experiment
+\begin{frame}[plain]
+\canvas
+\heading{What the proof of concept establishes}{The comparison measures the flow's contribution after curvature-guided initialization}
+\underhead{.80}{2.31}{6.75}{QM9}
+\underhead{8.28}{2.31}{6.88}{SBM-50}
+\txt{.80}{3.13}{6.75}{11}{The flow improved both molecular distances and raised validity. Only \accented{107 of 1,000} draws passed validity without radicals.}
+\txt{8.28}{3.13}{6.88}{11}{The flow copied \hot{199 of 200} starting graphs. The structural scores give little evidence that the flow improved the source.}
+\underhead{.80}{5.28}{14.36}{Next experiment to isolate curvature guidance}
+\txt{.80}{6.17}{14.26}{11}{Compare \accented{B2} (AF4 and label mixing) with \accented{C2} (label mixing only) during source rewiring. Keep the training data, FGW alignment and flow settings fixed across paired runs.}
+\txt{.80}{7.42}{14.26}{10}{Repeat across seeds and track both source copying and validity without radicals.}
+\foot{A single seed and small training subsets limit how far these findings generalize.}
+\finishcanvas
+\talk{The decision for the next experiment}{
+  \cue{The strongest finding is the change on QM9. On the synthetic dataset, the source accounts for virtually all the final structure.}
+  \cue{Both populations in this proof of concept start with AF4 guidance. To isolate the effect of using AF4 during rewiring, compare B2 with C2. Keep the alignment refinement identical across the two arms.}
+  \cue{A second question is whether discrete flow reduces copying. Test that separately, so the source ablation remains interpretable.}
+}{
+  \cue{AF4 validation report, seed 7. The B2 and C2 definitions come from the categorical study protocol in \sourcefile{docs/categorical.md}.}
+  \cue{\noteref{https://arxiv.org/abs/2407.15595}{Gat et al., Discrete Flow Matching}, for the proposed follow-up.}
+}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,39 @@
+\section{Introduction}
+\label{sec:introduction}
+Rewiring two edges of a grid can change the number of squares without
+changing any vertex's degree or creating a triangle
+(Figure~\ref{fig:switch}). A star leaves no such choice. Once the
+center is fixed, the degrees determine every edge.
+
+To construct the starting graph, or \emph{source}, for a learned flow,
+we begin with a connected Havel--Hakimi (HH) graph and consider
+rewirings that preserve degrees and connectivity. Augmented Forman
+curvature (AF4) scores each edge using its endpoints' degrees and the
+numbers of triangles and four-cycles containing it. The sorted scores
+form the graph's \emph{curvature profile}. We ask three questions.
+
+\paragraph{RQ1. When do short cycles distinguish graphs with the same degrees?}
+Across 15 graph populations, we count how often two ways of rewiring
+the same graph give identical degree-based curvature profiles but
+different AF4 profiles. To isolate the contribution of four-cycles,
+we repeat the comparison with triangle counts included in the baseline
+(Section~\ref{sec:screen}).
+
+\paragraph{RQ2. Does predicted curvature guide rewiring better than random choice?}
+We predict a held-out graph's AF4 profile from its degrees alone. From
+the same HH graph, we rewire edges either at random or using the
+prediction. We measure which source comes closer to the held-out graph's
+true profile. We also test whether AF4 helps when both methods use node
+categories (Section~\ref{sec:sourcecheck}).
+
+\paragraph{RQ3. Does the flow improve the graphs it starts from?}
+We draw degrees from the training set and compare each source with
+its output after discrete sampling. On Community-small, Ego-small
+and attributed SBM-50 we compare degree, clustering and graphlet
+statistics to validation graphs. On QM9 we measure molecular validity.
+In both settings we count exact copies (Section~\ref{sec:rollout}).
+
+The first two experiments evaluate source construction. The third
+measures what the flow adds once the source is fixed
+(Figure~\ref{fig:pipeline}).
+\input{figures/pipeline}

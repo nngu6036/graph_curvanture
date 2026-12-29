@@ -1,0 +1,188 @@
+\section{Populations and screening procedure}
+\label{app:screen}
+\paragraph{Local populations.}
+Community-small has 100 reconstructed two-community graphs. Ego-small
+has 200 reconstructed one-hop Citeseer graphs. They use 64/16/20 and
+128/32/40 training, validation and test rows. These local reconstructions
+differ from the 1,000 Community and 1,197 Ego graphs reported by
+\citet[Tables 1 and 5]{qi2026curvdiff}. We do not assume identical
+benchmark instances. On the two local datasets we additionally enumerate
+disjoint edge pairs and both alternative pairings until a connected
+profile-changing move is found or all possibilities are exhausted.
+
+\paragraph{Attributed SBM.}
+At each size $n\in\{50,100,150,250\}$ there are 640/160/200 graphs.
+Two equal latent blocks of size $b=n/2$ use within-block probability
+$6.4/(b-1)$ and cross-block probability $1.6/b$. This gives expected
+degree eight before rejection of disconnected draws. Vertices are
+permuted and observed roles flip latent labels independently with
+probability 0.1. Occupied edges have type one with probability 0.8
+between equal observed roles and 0.2 otherwise, with type two as the
+alternative. The model sees only observed categories.
+
+\paragraph{Molecular populations.}
+The categorical representation records element, formal charge and total
+hydrogen count at each heavy atom. Positive edge categories encode
+single, double, triple and aromatic bonds. Stereochemistry is omitted.
+QM9 and ZINC250k retain the GDSS test indices \citep{jo2022gdss}, with
+1,000 validation rows each from the remaining pools. Three singleton
+QM9 rows are excluded. The connected splits contain 119,800/1,000/13,082
+QM9 and 223,568/1,000/24,887 ZINC250k graphs. Peptides uses the
+Peptides-func split \citep{dwivedi2022lrgb}. Of 15,535 archived graphs,
+159 disconnected heavy-atom graphs are ineligible, leaving
+10,768/2,303/2,305 connected rows. Vocabularies use the training split.
+Fitted priors and degree banks use only the selected fit rows.
+
+\paragraph{Additional structure-only comparisons.}
+The four main CurvDiff datasets are Ego, Grid, COLLAB and IMDB-BINARY.
+Community, Planar, MUTAG and PROTEINS appear in its supplementary
+evaluation. For our screen we use the public TUDataset releases
+\citep{morris2020tu} of IMDB-BINARY (1,000), COLLAB (5,000), MUTAG
+(188) and PROTEINS (1,113). The latter differs from the 1,045 graphs
+reported in CurvDiff. We ignore labels, collapse repeated adjacency
+entries and remove loops before checking connectivity. We remove 1,845 distinct loop entries across the 3,200 COLLAB
+training rows. No other screened TU training pool contains loops. Connected
+training counts in the order above are 640, 3,200, 120 and 682. Our
+$Q$ measures all incident squares, including chorded ones. Its edge
+coverage is a different statistic from CurvDiff's square-cycle share.
+
+\paragraph{Synthetic proxies.}
+We adapt the rectangular grid construction of \citet{you2018graphrnn}.
+For side lengths $10\le i\le j\le19$ we keep each shape once, giving
+55 distinct shapes in place of the 100 ordered pairs. This prevents
+transposes from crossing split boundaries. The Planar proxy comprises
+200 Delaunay triangulations, each from 64 independent uniform points in
+the unit square (NumPy generator seed 42). Both proxies are local
+constructions. We do not assume the same rows or split
+indices as CurvDiff.
+
+\paragraph{Sampling and scoring.}
+For new populations we permute row indices with seed 1234 and reserve
+the first $\lfloor0.64N_{\rm all}\rfloor$ for training and the next
+$\lfloor0.16N_{\rm all}\rfloor$ for validation. Connectivity filtering
+within the training split precedes sampling. Existing datasets retain
+their stored splits. For each population we use the first 64 rows of
+a seed-7 permutation of eligible training rows, or all 35 training grids.
+Separate NumPy generators seeded by $(7,\text{row},s)$ use $s=1,2,3$
+for the observed move, HH initialization and the HH batch. Failed
+attempts do not trigger replacement of a row. The last four columns of
+Table~\ref{tab:screen} count a missing batch as zero. The two tie tests
+are independent. A tie in $C_3$ need not imply a tie in $C_F$.
+
+\section{Validation details}
+\label{app:fits}
+\paragraph{Binary graphs.}
+We fit on all 64 Community-small and 128 Ego-small training graphs,
+respectively, and use the 16 and 32 validation graphs as references.
+A fixed node token and the pair classes absent and present implement
+Section~\ref{sec:binary}. Only the pair cross-entropy contributes to
+training. The source search uses AF4 alone and alignment uses GW.
+
+\paragraph{Categorical graphs.}
+We fit on 64 attributed SBM-50 graphs and 256 QM9 molecules. The
+validation sets contain 160 and 1,000 graphs, respectively. The B2
+variant uses $\gamma=\lambda_{\rm mix}=1$. The source comparison
+in Section~\ref{sec:sourcecheck} reuses the predictor and priors of
+each fit. We evaluate each validation row once, pairing policies by
+a common seed derived from $(7,\text{validation row},31)$. Only
+evaluation uses the true validation profile.
+
+\paragraph{Shared settings.}
+Each dataset has an independent fit with seed 7, width 32, two message
+passing layers, batches of eight and Adam with learning rate $10^{-3}$.
+We fit the profile predictor for ten epochs, freeze it and train the
+discrete model for 200 epochs. We use the final update. Source search
+uses four rounds with up to three proposals in 48 attempts per round
+and $\theta=0.1$. Alignment uses $\alpha=\beta=1$, at most six
+conditional-gradient iterations, no random restart and one refinement
+step. We draw 200 graphs per dataset except for 1,000 on QM9, with
+sampling seed 7 and 50 discrete steps per draw.
+
+\paragraph{Structural metrics.}
+For per-graph features $x$ and $y$ we use the Gaussian kernel
+$k(x,y)=\exp(-\|x-y\|_2^2/(2\sigma^2))$. Our squared MMD estimator
+includes diagonal terms,
+\begin{equation}
+ \widehat{\mathrm{MMD}}^2(X,Y)=
+ \frac{\sum_{i,j}k(X_i,X_j)}{|X|^2}
+ +\frac{\sum_{i,j}k(Y_i,Y_j)}{|Y|^2}
+ -\frac{2\sum_{i,j}k(X_i,Y_j)}{|X|\,|Y|}.
+\end{equation}
+Table~\ref{tab:generated} takes the square root for all three structural
+scores. Degree and clustering use normalized histograms with unit
+bandwidth and 20 bins on $[0,1]$ for clustering. Orbit features are the
+mean per-node counts of 15 orbits in connected induced graphlets of
+two to four vertices, with bandwidth 30. We compare copies in the
+original sampled order. Topology copies ignore categories. A draw passes the exact degree
+check if the row sums of its unweighted adjacency match the requested
+vector element by element.
+
+\paragraph{Molecular metrics.}
+Raw validity requires RDKit sanitization, one connected component and a
+readable canonical SMILES. We count every attempt, without bond repair,
+fragment selection or resampling. Uniqueness divides distinct valid
+SMILES by valid draws. Novelty divides distinct valid SMILES absent
+from the fit subset by distinct valid SMILES. The NSPDK score
+\citep{costa2010nspdk} is the squared distance between mean EDeN
+feature vectors using discrete atomic numbers and bond types,
+complexity four and 16-bit hashing. FCD \citep{preuer2018fcd} uses
+ChemNet v0.13. Both distances retain duplicate valid molecules and
+compare with the same 1,000 validation molecules. The equal-count
+check preserves draw order. Of the 1,000 QM9 outputs, 725 failed
+sanitization and another 48 were disconnected. Of the 227 valid
+outputs, 100 contained radicals. Both distances in
+Table~\ref{tab:qm9-discrete} decrease on valid molecules, including
+when we match the number of valid draws.
+
+\begin{table}[!htb]
+\centering
+\caption{Categorical B2 on QM9. The source and output columns each
+contain 1,000 draws. Validity and radical-free validity use all draws.
+The distance measures use valid molecules only.}
+\label{tab:qm9-discrete}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Measure & Source & After discrete sampling\\
+\midrule
+Exact requested degrees & 1,000/1,000 & 351/1,000\\
+Connected & 1,000/1,000 & 820/1,000\\
+Raw validity & 24.2\% & 22.7\%\\
+Valid and radical-free & 1.4\% & 12.7\%\\
+Uniqueness among valid draws & 100\% & 100\%\\
+Novelty among unique valid draws & 100\% & 100\%\\
+NSPDK MMD$^2$ & 0.017290 & 0.006094\\
+Fr\'echet ChemNet distance & 8.043 & 3.565\\
+NSPDK MMD$^2$, first 227 valid & 0.018072 & 0.006094\\
+Fr\'echet ChemNet distance, first 227 valid & 8.196 & 3.565\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\section{Discrete training and evaluation}
+\label{app:algorithms}
+\paragraph{Binary graphs.}
+For each target, construct a source using Eq.~\eqref{eq:score},
+align by GW and sample a bridge state for each unordered pair.
+Train against the aligned adjacency with Eq.~\eqref{eq:binary-loss}.
+
+\paragraph{Categorical graphs.}
+Fit the category priors on the training subset. Use
+Table~\ref{tab:ablation} for source construction and alignment.
+Permute nodes and pairs together. Sample the bridge at one time per
+graph and train both heads with Eq.~\eqref{eq:loss}.
+
+\paragraph{Generation.}
+For either model, draw and permute training degrees. Save the source
+before applying Eq.~\eqref{eq:discrete} once per step. Retain every
+draw and compare both populations to the same validation split.
+
+\paragraph{Further evaluation.}
+In a multi-seed comparison, pair degree draws, initialization, search
+and sampling budgets across policies. For binary graphs compare HH,
+random switches and searches using $C_F,C_3$ or $C_4$. Fit each
+predictor to its own target and normalize its scale. Set $\beta=0$
+to isolate the search score, then test curvature refinement separately.
+The $C_F$ and $C_3$ searches are proposed controls. For categorical
+graphs compare the six policies in Table~\ref{tab:ablation} with
+the same discrete sampler and report variation across seeds.

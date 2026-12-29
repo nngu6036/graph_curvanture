@@ -1,0 +1,52 @@
+# Frozen design. All paths to child configs are relative to this file.
+schema: 2
+training_guidance: target
+unlabelled: unlabelled.yaml
+molecular: qm9.yaml
+benchmarks: data/af4/benchmarks
+validation_seeds: [37, 47]
+reporting_seeds: [101, 211, 307, 401, 503]
+validation_batches: 3
+policies: [HH, random, CF, C3, C4]
+continuous_policies: [C3, C4]
+primary_samples: 1024
+datasets:
+  ego: [50, 100, 150]
+  grid: [100, 200, 400]
+  collab: [25, 50, 100]
+  imdb_binary: [50, 100, 150]
+  community: [50, 100, 150]
+  planar: [50, 100, 200]
+  mutag: [50, 100, 200]
+  proteins: [50, 100, 150]
+qm9:
+  policies: [B2, C2]
+  continuous_policies: [B2, C2]
+  epochs: [50, 100, 200]
+  attempts: 10000
+# Independent schedules, each selected on three checkpoints. These are
+# retraining settings, not claimed reproductions of the published scores.
+baselines:
+  EDGE:
+    repo: tmp/graph-generation-EDGE
+    revision: 4dcb17d735e4e195fa7b711c8332b000a964b63b
+    epochs: [100, 200, 400]
+    epochs_by_dataset: {collab: [25, 50, 100]}
+    batch_size: 16
+    learning_rate: 0.001
+    dim: 64
+    heads: [8, 8, 8, 8, 1]
+    steps: 32
+    steps_by_dataset: {grid: 128, collab: 128}
+  DiGress:
+    repo: tmp/DiGress
+    revision: bdfa10cdedc9e274c755ac17dc42d633ea8f5909
+    epochs: [100, 200, 400]
+    epochs_by_dataset: {collab: [25, 50, 100]}
+    batch_size: 8
+    batch_by_dataset: {grid: 2, collab: 2}
+    learning_rate: 0.0002
+    steps: 500
+    layers: 5
+    width: 128
+    features: cycles

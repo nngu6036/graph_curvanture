@@ -1,0 +1,12 @@
+# Install a matching torch and torch-scatter wheel for the compute node first.
+# See docs/study.md. This file pins the adapter dependencies used in rehearsal.
+torch-geometric==2.5.3
+torch-scatter==2.1.2
+prettytable==3.16.0
+omegaconf==2.3.0
+pytorch-lightning==2.6.1
+torchmetrics==1.9.0
+wandb==0.26.0
+numpy==1.26.4
+scipy==1.14.0
+networkx==3.5

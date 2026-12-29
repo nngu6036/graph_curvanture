@@ -1,8 +1,8 @@
-"""Train and sample categorical graphs, with a separate, frozen profile model."""
+"""Train and sample attributed and binary graphs with a frozen profile model."""
 from __future__ import annotations
 
 from contextlib import contextmanager
-from copy import deepcopy
+from copy import copy, deepcopy
 import csv
 import hashlib
 import json
@@ -13,12 +13,15 @@ from time import perf_counter
 import numpy as np
 from threadpoolctl import threadpool_limits
 import torch
+from filelock import FileLock
 from torch.utils.data import Subset
 import yaml
 
 from . import categorical as cat
 from . import categorical_data as data_io
+from . import source_store
 from .config import file_hash, write_json
+from .curvature import curvature_profile
 from .flows import GraphFlow, encode, flow_losses, sample
 from .models import ProfilePredictor
 from .pipeline import device_for, seed_everything, synchronize, tensor
@@ -83,13 +86,27 @@ def _method(flow, method):
 def validated(config):
     cfg = deepcopy(config)
     spec = cfg["categorical"]
-    if spec["variant"] not in ("A1", "A2", "B1", "B2", "C1", "C2"):
-        raise ValueError("Unknown categorical variant")
-    if cfg["dataset"]["kind"] not in ("categorical_sbm", "categorical_molecules"):
+    if cfg["dataset"]["kind"] == "unlabelled":
+        if spec["variant"] not in cat.BINARY_POLICIES:
+            raise ValueError("Unlabelled graphs require a binary source policy")
+        # Archive sizes and eligibility come from benchmark preparation.
+        # Drop unused toy generator settings inherited from the base YAML.
+        for key in ("count", "min_nodes", "max_nodes", "seed"):
+            cfg["dataset"].pop(key, None)
+        # Isolate curvature guidance in the source, excluding it from alignment.
+        cfg["alignment"].update(beta=0.0, gamma=0.0)
+    elif cfg["dataset"]["kind"] not in ("categorical_sbm", "categorical_molecules"):
         raise ValueError("Expected categorical data configuration")
+    elif spec["variant"] not in cat.ATTRIBUTED_POLICIES:
+        raise ValueError("Unknown categorical variant")
     gen = cfg["generation"]
     gen["method"] = _method(spec["flow"], gen["method"])
     training = cfg["training"]
+    epochs = training.get("checkpoint_epochs", [])
+    if epochs and (epochs != sorted(set(epochs)) or any(
+        type(e) is not int or not 1 <= e <= training["epochs"] for e in epochs
+    )):
+        raise ValueError("Checkpoint epochs must be distinct, ordered and within the fit")
     if (
         min(
             training["epochs"],
@@ -108,23 +125,50 @@ def validated(config):
 def make_network(cfg, n_types, e_types, device):
     model = cfg["model"]
     return GraphFlow(
-        n_types, e_types, model["hidden"], model["layers"], cfg["categorical"]["pair_chunk"]
+        n_types, e_types, model["hidden"], model["layers"], cfg["categorical"]["pair_chunk"],
+        pair_only=cfg["dataset"]["kind"] == "unlabelled",
     ).to(device)
 
 
+def _profile_view(data, ids, kind):
+    """Use the same targets for predictor training, pooled scale and loss logs."""
+    if kind == "C4":
+        return data
+    view = copy(data)
+    view.profiles = {i: curvature_profile(data.graphs[i], kind) for i in ids}
+    return view
+
+
+def _objective(cfg, node, pair):
+    # Eq. (7) averages all unordered pairs. Only Eq. (9) has a node loss.
+    return pair if cfg["dataset"]["kind"] == "unlabelled" else (node + pair) / 2
+
+
 def _train_predictor(cfg, data, train_ids, fingerprint, device):
+    path = cfg["categorical"].get("predictor_cache")
+    if not path:
+        return _load_or_fit_predictor(cfg, data, train_ids, fingerprint, device)
+    Path(path).parent.mkdir(exist_ok=True, parents=True)
+    with FileLock(str(path) + ".lock"):
+        return _load_or_fit_predictor(cfg, data, train_ids, fingerprint, device)
+
+
+def _load_or_fit_predictor(cfg, data, train_ids, fingerprint, device):
     training, spec = cfg["training"], cfg["categorical"]
     seed = training["seed"]
     key = dict(
         dataset=fingerprint,
         train=index_hash(train_ids),
-        hidden=cfg["model"]["hidden"],
-        batch=training["batch_size"],
-        lr=training["learning_rate"],
+        hidden=spec.get("profile_hidden", cfg["model"]["hidden"]),
+        batch=spec.get("profile_batch_size", training["batch_size"]),
+        lr=spec.get("profile_learning_rate", training["learning_rate"]),
         epochs=spec["profile_epochs"],
         seed=seed,
         version=1,
     )
+    kind = cat.profile_kind(spec["variant"])
+    if kind != "C4":  # Historical AF4 checkpoints have no profile field.
+        key["profile"] = kind
     seed_everything(seed)
     model = ProfilePredictor(key["hidden"]).to(device)
     cache = Path(spec["predictor_cache"]) if spec.get("predictor_cache") else None
@@ -156,21 +200,70 @@ def _train_predictor(cfg, data, train_ids, fingerprint, device):
             losses.append(total / len(order))
         if cache:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            with cache.open("xb") as f:
+            tmp = cache.with_suffix(".tmp")
+            with tmp.open("wb") as f:
                 torch.save({"key": key, "weights": model.state_dict(), "losses": losses}, f)
+            tmp.replace(cache)
     model.requires_grad_(False).eval()
     digest = hashlib.sha256()
     update_digest(digest, *(v.detach().cpu().numpy() for v in model.state_dict().values()))
     return model, digest.hexdigest(), losses, reused
 
 
-def _pairs(data, idx, cfg, predictor, priors, seed, device):
+def _priors(data, ids, kind):
+    return cat.fit_priors(
+        Subset(data.nodes, ids), Subset(data.edges, ids),
+        len(data.node_vocab), len(data.edge_vocab),
+        profiles=Subset(data.profiles, ids), kind=kind,
+    )
+
+
+def construct_sources(cfg, data, fingerprint, device):
+    """Save training-only sources. Inference always estimates profiles from degrees."""
+    ids = subset(data, cfg)["train"]
+    spec = cfg["categorical"]
+    kind = cat.profile_kind(spec["variant"])
+    guidance = cfg["source"].get("training_guidance", "predicted")
+    if guidance not in ("target", "predicted"):
+        raise ValueError("Training guidance must be target or predicted")
+
+    def setup():
+        view = _profile_view(data, ids, kind)
+        predictor, pred_hash, _, _ = _train_predictor(cfg, view, ids, fingerprint, device)
+        priors = _priors(view, ids, kind)
+        # Degrees and frozen predictions are invariant across training epochs.
+        profiles = {}
+
+        @torch.no_grad()
+        def draw(idx, epoch):
+            if idx not in profiles:
+                degrees = view.graphs[idx].sum(1, dtype=np.int64)
+                pred = predictor(tensor(degrees, device)).cpu().numpy()
+                target = view.profiles[idx]
+                mse = float(np.mean((pred - target) ** 2))
+                profiles[idx] = (degrees, target if guidance == "target" else pred, mse)
+            degrees, guide, mse = profiles[idx]
+            seed = stage_seed(cfg["training"]["seed"], 12, epoch, idx)
+            x, e, audit = cat.build_source(degrees, guide, priors, cfg, stage_seed(seed, 1))
+            audit["profile_origin"] = guidance
+            return x, e, audit, mse
+
+        return priors, pred_hash, draw
+
+    return source_store.construct(cfg, data, ids, fingerprint, index_hash(ids), setup)
+
+
+def _pairs(data, idx, cfg, predictor, priors, seed, device, prepared=None):
     x, e = data.nodes[idx], data.edges[idx]
     d = (e != 0).sum(1)
     degrees = tensor(d, device)
-    with torch.no_grad():
-        pred = predictor(degrees).cpu().numpy()
-    x0, e0, source = cat.build_source(d, pred, priors, cfg, stage_seed(seed, 1))
+    if prepared is None:
+        with torch.no_grad():
+            pred = predictor(degrees).cpu().numpy()
+        x0, e0, source = cat.build_source(d, pred, priors, cfg, stage_seed(seed, 1))
+        mse = float(np.mean((pred - data.profiles[idx]) ** 2))
+    else:
+        x0, e0, source, mse = prepared[idx]
     x1, e1, alignment = cat.align_pair(x0, e0, x, e, cfg, stage_seed(seed, 2))
     for typed in (e0, e1):
         if not np.array_equal((typed != 0).sum(1), d):
@@ -182,12 +275,12 @@ def _pairs(data, idx, cfg, predictor, priors, seed, device):
         "pair_seed": seed,
         "source": source,
         "alignment": alignment,
-        "profile_mse": float(np.mean((pred - data.profiles[idx]) ** 2)),
+        "profile_mse": mse,
     }
     return src, dst, degrees, audit, (x0, e0, x1, e1)
 
 
-def _fit_flow(cfg, data, ids, predictor, priors, network, device, run, identity):
+def _fit_flow(cfg, data, ids, predictor, priors, network, device, run, identity, state, bank=None):
     training, spec = cfg["training"], cfg["categorical"]
     batch_size = training["batch_size"]
     seed = training["seed"]
@@ -236,6 +329,7 @@ def _fit_flow(cfg, data, ids, predictor, priors, network, device, run, identity)
             )
         start = perf_counter() - elapsed
         for epoch in range(completed, training["epochs"]):
+            prepared = source_store.EpochSources(cfg, bank, ids, epoch + 1) if bank else None
             digest = hashlib.sha256(chain)
             order = rng.permutation(len(ids))
             for window in range(0, len(ids), 8 * batch_size):
@@ -247,19 +341,19 @@ def _fit_flow(cfg, data, ids, predictor, priors, network, device, run, identity)
                 optimizer.zero_grad(set_to_none=True)
                 for pos, idx in enumerate(batch):
                     s = stage_seed(seed, 12, epoch, int(idx))
-                    a, b, d, audit, values = _pairs(data, idx, cfg, predictor, priors, s, device)
+                    a, b, d, audit, values = _pairs(data, idx, cfg, predictor, priors, s, device, prepared)
                     t = float(rng.random())
                     update_digest(digest, [epoch, idx], [t], *values)
                     gen = torch.Generator(device=device).manual_seed(stage_seed(s, 3))
                     node, pair, present = flow_losses(
                         network, a, b, d, t, flow, gen, include_present=True
                     )
-                    loss = (node + pair) / 2
+                    loss = _objective(cfg, node, pair)
                     if not torch.isfinite(loss):
                         raise FloatingPointError("Nonfinite categorical loss")
                     (loss / len(batch)).backward()
                     totals += [node.item(), pair.item(), audit["profile_mse"], present.item()]
-                    if offset + pos < spec["trace_limit"]:
+                    if (audit["source"] is not None if bank else offset + pos < spec["trace_limit"]):
                         traces.write(
                             json.dumps(dict(epoch=epoch + 1, time=t, **audit), allow_nan=False) + "\n"
                         )
@@ -267,13 +361,18 @@ def _fit_flow(cfg, data, ids, predictor, priors, network, device, run, identity)
                 optimizer.step()
                 updates += 1
             x, e, af, present = totals / len(ids)
-            writer.writerow([epoch + 1, x, e, (x + e) / 2, af, present, perf_counter() - start])
+            writer.writerow([epoch + 1, x, e, _objective(cfg, x, e), af, present, perf_counter() - start])
             history.flush()
             traces.flush()
             chain = digest.digest()
             sizes_on_disk = {
                 name: (run / name).stat().st_size for name in ("history.csv", "training_pairs.jsonl")
             }
+            # Publish the snapshot before advancing the epoch in the recovery log.
+            if epoch + 1 in training.get("checkpoint_epochs", ()):
+                tmp = run / "candidate.tmp"
+                torch.save(dict(state, model_state=network.state_dict(), epoch=epoch+1), tmp)
+                tmp.replace(run / f"epoch_{epoch+1}.pt")
             torch.save(
                 dict(
                     identity=identity,
@@ -306,6 +405,9 @@ def _train(cfg, run, resume):
     data = data_io.load_dataset(path)
     if data.metadata["name"] != cfg["dataset"]["name"]:
         raise ValueError("Prepared data and requested dataset name differ")
+    if (cfg["dataset"]["kind"] == "unlabelled"
+            and data.metadata.get("split_seed", 1234) != cfg["dataset"]["split_seed"]):
+        raise ValueError("Prepared benchmark and requested split seed differ")
     if cfg["dataset"]["kind"] == "categorical_sbm":
 
         def generator_settings(settings):
@@ -315,7 +417,13 @@ def _train(cfg, run, resume):
             raise ValueError("Synthetic generator settings changed. Prepare a new dataset.")
     splits = subset(data, cfg)
     train_ids = splits["train"]
+    kind = cat.profile_kind(spec["variant"])
     fingerprint = file_hash(path)
+    sources = None
+    if spec.get("source_cache"):
+        sources = source_store.read_bank(cfg, fingerprint, index_hash(train_ids))
+    else:
+        data = _profile_view(data, train_ids, kind)
     previous = {}
     if resume:
         previous = json.loads((run / "manifest.json").read_text(encoding="utf8"))
@@ -347,9 +455,15 @@ def _train(cfg, run, resume):
         },
         train_subset_sha256=index_hash(train_ids),
         val_subset_sha256=index_hash(splits["val"]),
-        checkpoint_selection="fixed final update",
+        checkpoint_selection=("validation candidates" if training.get("checkpoint_epochs")
+                              else "fixed final update"),
         teacher_condition=False,
-        flow_objective="mean per graph of equally weighted node and unordered pair means",
+        profile_kind=kind,
+        flow_objective=(("mean per graph of binary cross-entropy over all unordered pairs"
+                         if spec["flow"] == "discrete" else
+                         "mean per graph of squared velocity error over all unordered pairs")
+                        if cfg["dataset"]["kind"] == "unlabelled" else
+                        "mean per graph of equally weighted node and unordered pair means"),
         trace_limit_per_epoch=spec["trace_limit"],
     )
     if not resume:
@@ -368,22 +482,18 @@ def _train(cfg, run, resume):
         predictor_reused=reused,
     )
     nt, et = len(data.node_vocab), len(data.edge_vocab)
-    priors = cat.fit_priors(
-        Subset(data.nodes, train_ids),
-        Subset(data.edges, train_ids),
-        nt,
-        et,
-        profiles=Subset(data.profiles, train_ids),
-    )
+    priors = sources["priors"] if sources else _priors(data, train_ids, kind)
     seed_everything(stage_seed(training["seed"], 20))
     network = make_network(cfg, nt, et, device)
     identity = (fingerprint, manifest["config_sha256"], pred_hash)
+    if sources:
+        if pred_hash != sources["predictor_sha256"] or not reused:
+            raise ValueError("Predictor differs from the staged training sources")
+        manifest.update(sources_sha256=sources["fingerprint"], source_seconds=sources["seconds"])
+        identity += (sources["fingerprint"],)
     prior_setup = previous.get("setup_seconds", 0.0)
     manifest["setup_seconds"] = prior_setup + perf_counter() - start
     write_json(run / "manifest.json", manifest)
-    pair_hash, updates, flow_seconds, prior_flow = _fit_flow(
-        cfg, data, train_ids, predictor, priors, network, device, run, identity
-    )
     # Store all training degrees in a packed vector, avoiding one tensor storage per molecule.
     bank = [(data.edges[i] != 0).sum(1) for i in train_ids]
     offsets = np.cumsum([0] + list(map(len, bank)))
@@ -395,17 +505,22 @@ def _train(cfg, run, resume):
         edge_vocab=data.edge_vocab,
         priors=priors,
         profile_state=predictor.state_dict(),
-        model_state=network.state_dict(),
         degree_bank=torch.from_numpy(np.concatenate(bank)),
         degree_offsets=torch.from_numpy(offsets),
         degree_bank_graph_indices=torch.tensor(train_ids),
     )
+    pair_hash, updates, flow_seconds, prior_flow = _fit_flow(
+        cfg, data, train_ids, predictor, priors, network, device, run, identity, state, sources
+    )
+    state["model_state"] = network.state_dict()
     checkpoint = run / "best.pt"
     torch.save(state, checkpoint)
     synchronize(device)
     invocation = perf_counter() - start
     manifest.update(
         status="complete",
+        candidates={str(e): file_hash(run / f"epoch_{e}.pt")
+                    for e in training.get("checkpoint_epochs", [])},
         checkpoint_sha256=file_hash(checkpoint),
         parameters=sum(p.numel() for p in network.parameters()),
         examples=len(train_ids) * training["epochs"],
@@ -423,7 +538,7 @@ def _train(cfg, run, resume):
 
 def _restore(state, device):
     cfg = validated(state["config"])
-    predictor = ProfilePredictor(cfg["model"]["hidden"]).to(device)
+    predictor = ProfilePredictor(cfg["categorical"].get("profile_hidden", cfg["model"]["hidden"])).to(device)
     network = make_network(cfg, len(state["node_vocab"]), len(state["edge_vocab"]), device)
     predictor.load_state_dict(state["profile_state"])
     network.load_state_dict(state["model_state"])
@@ -436,22 +551,50 @@ def generate_categorical(state, checkpoint, output_dir, overrides, device):
         return _generate(state, checkpoint, Path(output_dir), overrides, device)
 
 
+def _degree_draws(state, gen):
+    """Draw with replacement, optionally within each supplied reference size."""
+    offsets = state["degree_offsets"].numpy()
+    bank = state["degree_bank"].numpy()
+    lengths = np.diff(offsets)
+    sizes = gen.get("sizes")
+    if sizes is not None:
+        sizes = np.asarray(sizes)
+        if sizes.ndim != 1 or not sizes.size or sizes.dtype.kind not in "iu":
+            raise ValueError("Supply a nonempty vector of integer reference sizes")
+        pools = {n: np.flatnonzero(lengths == n) for n in np.unique(sizes)}
+        if any(not len(pool) for pool in pools.values()):
+            raise ValueError("Reference sizes must be present in the training bank")
+        gen.update(sizes=sizes.tolist(), count=len(sizes))
+    draws = []
+    for i in range(int(gen["count"])):
+        start = perf_counter()
+        rng = np.random.default_rng(stage_seed(int(gen["seed"]), i, 30))
+        if sizes is None:
+            idx = int(rng.integers(len(lengths)))
+        else:
+            idx = int(rng.choice(pools[sizes[i]]))
+        d = rng.permutation(bank[offsets[idx] : offsets[idx + 1]])
+        draws.append((idx, d, perf_counter() - start))
+    return draws
+
+
 def _generate(state, checkpoint, dest, overrides, device):
     cfg, predictor, model = _restore(state, device)
     spec = cfg["categorical"]
     gen = {**cfg["generation"], **(overrides or {})}
     flow = spec["flow"]
     gen["method"] = _method(flow, gen["method"])
-    count, steps, seed = int(gen["count"]), int(gen["steps"]), int(gen["seed"])
+    draws = _degree_draws(state, gen)
+    count, steps, seed = len(draws), int(gen["steps"]), int(gen["seed"])
     if min(count, steps) < 1:
         raise ValueError("Positive generation count and steps required")
     dest.mkdir(parents=True, exist_ok=False)
     digest = hashlib.sha256()
     ids = state["degree_bank_graph_indices"].numpy()
-    offsets = state["degree_offsets"].numpy()
-    bank = state["degree_bank"].numpy()
-    max_n = int(np.max(np.diff(offsets)))
-    max_m = int(np.add.reduceat(bank, offsets[:-1]).max() // 2)
+    # Allocate only to the maxima actually drawn, particularly for COLLAB.
+    max_n = max(len(d) for _, d, _ in draws)
+    max_m = int(max(d.sum() for _, d, _ in draws) // 2)
+    binary = cfg["dataset"]["kind"] == "unlabelled"
     arrays = dict(
         num_nodes=np.empty(count, dtype=np.int32),
         hh_adjacency=np.zeros((count, max_n, max_n), dtype=np.uint8),
@@ -463,17 +606,14 @@ def _generate(state, checkpoint, dest, overrides, device):
     )
     for prefix in ("", "source_"):
         arrays[prefix + "nodes"] = np.zeros((count, max_n), dtype=np.int32)
-        arrays[prefix + "edges"] = np.zeros((count, max_n, max_n), dtype=np.int16)
+        arrays[prefix + "edges"] = np.zeros((count, max_n, max_n), dtype=np.uint8 if binary else np.int16)
     elapsed = 0.0
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     with (dest / "samples.jsonl").open("w", encoding="utf8") as audits:
-        for i in range(count):
+        for i, (idx, d, draw_seconds) in enumerate(draws):
             synchronize(device)
             start = perf_counter()
-            rng = np.random.default_rng(stage_seed(seed, i, 30))
-            idx = int(rng.integers(len(ids)))
-            d = rng.permutation(bank[offsets[idx] : offsets[idx + 1]])
             n = len(d)
             degree = tensor(d, device)
             pred = predictor(degree).cpu().numpy()
@@ -484,7 +624,7 @@ def _generate(state, checkpoint, dest, overrides, device):
             generator = torch.Generator(device=device).manual_seed(stage_seed(seed, i, 32))
             (x, e), calls = sample(model, initial, degree, steps, flow, gen["method"], generator)
             synchronize(device)
-            seconds = perf_counter() - start
+            seconds = perf_counter() - start + draw_seconds
             elapsed += seconds
             update_digest(digest, [i, ids[idx]], d, x0, e0)
             arrays["hh_adjacency"][i, :n, :n] = hh
@@ -509,12 +649,10 @@ def _generate(state, checkpoint, dest, overrides, device):
                 + "\n"
             )
     path = dest / "samples.npz"
-    np.savez_compressed(
-        path,
-        **arrays,
-        adjacency=(arrays["edges"] != 0).astype(np.uint8),
-        source_adjacency=(arrays["source_edges"] != 0).astype(np.uint8),
-    )
+    for prefix in ("", "source_"):
+        edges = arrays[prefix + "edges"]
+        arrays[prefix + "adjacency"] = edges if binary else (edges != 0).astype(np.uint8)
+    np.savez_compressed(path, **arrays)
     write_json(
         dest / "manifest.json",
         dict(
@@ -530,6 +668,7 @@ def _generate(state, checkpoint, dest, overrides, device):
             subset_config={"categorical": spec, "dataset": {"split_seed": cfg["dataset"]["split_seed"]}},
             flow=flow,
             variant=spec["variant"],
+            profile_origin="predicted",
             device=str(device),
             source_config=cfg["source"],
             hardware=torch.cuda.get_device_name(device)
@@ -538,7 +677,8 @@ def _generate(state, checkpoint, dest, overrides, device):
             end_to_end_sampling_seconds=elapsed,
             mean_seconds_per_sample=elapsed / count,
             timing_scope="degree sampling through decoding, excluding model loading and artifact writing",
-            generation_inputs="checkpoint only, no graph alignment",
+            generation_inputs=("checkpoint and reference sizes only, no graph alignment"
+                               if "sizes" in gen else "checkpoint only, no graph alignment"),
             network_evaluations_per_sample=calls,
             peak_cuda_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None,
         ),
@@ -552,6 +692,7 @@ def diagnose_categorical(state, checkpoint, dataset_path, dest, split, device):
     data = data_io.load_dataset(dataset_path)
     count = cfg["training"]["validation_times"]
     ids = subset(data, cfg)[split]
+    data = _profile_view(data, ids, cat.profile_kind(cfg["categorical"]["variant"]))
     start = perf_counter()
     dest.parent.mkdir(parents=True, exist_ok=True)
     means = np.zeros(3)
@@ -578,7 +719,7 @@ def diagnose_categorical(state, checkpoint, dataset_path, dest, split, device):
             profile_mse=mse,
             node_loss=node,
             pair_loss=pair,
-            flow_loss=(node + pair) / 2,
+            flow_loss=_objective(cfg, node, pair),
             diagnostics_seconds=perf_counter() - start,
         ),
     )

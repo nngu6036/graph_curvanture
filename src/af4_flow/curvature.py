@@ -34,25 +34,52 @@ def degrees(adjacency: np.ndarray) -> np.ndarray:
     return validate_adjacency(adjacency).sum(axis=1, dtype=np.int64)
 
 
-def af4_matrix(adjacency: np.ndarray) -> np.ndarray:
-    """Return integer AF4 on edges and zero on nonedges.
+def _terms(a, u, v):
+    """Compute only the terms requested by a policy, in order F, T, Q."""
+    d = a.sum(axis=1, dtype=np.int64)
+    degree_sum = d[u] + d[v]
+    yield 4 - degree_sum
+    # BLAS handles the dense TU graphs efficiently. The integer walk counts
+    # are bounded by n^2, exactly representable in float64 at benchmark sizes.
+    dense = a.astype(np.float64)
+    two = dense @ dense
+    yield two[u, v].astype(np.int64)
+    yield (two @ dense)[u, v].astype(np.int64) - degree_sum + 1
 
-    For edge uv, T_uv=(A^2)_uv and Q_uv=(A^3)_uv-d_u-d_v+1. The latter
-    removes backtracking walks and includes all chorded four-cycles. Integer
-    matrix multiplication uses int64 to avoid overflowing uint8 motif counts.
-    """
-    array = validate_adjacency(adjacency).astype(np.int64)
-    degree = array.sum(axis=1)
-    triangles = array @ array
-    four_cycles = triangles @ array - degree[:, None] - degree[None, :] + 1
-    curvature = 4 - degree[:, None] - degree[None, :] + 3 * triangles + 2 * four_cycles
-    return np.where(array, curvature, 0).astype(np.int64)
+
+def edge_terms(adjacency: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return F, triangle and four-cycle counts in upper-triangle edge order."""
+    a = validate_adjacency(adjacency)
+    return tuple(_terms(a, *np.nonzero(np.triu(a, 1))))
+
+
+def af4_matrix(adjacency: np.ndarray) -> np.ndarray:
+    """Return integer AF4 on edges and zero on nonedges, including chorded cycles."""
+    a = validate_adjacency(adjacency)
+    u, v = np.nonzero(np.triu(a, 1))
+    f, t, q = _terms(a, u, v)
+    result = np.zeros(a.shape, dtype=np.int64)
+    result[u, v] = result[v, u] = f + 3 * t + 2 * q
+    return result
+
+
+def curvature_profile(adjacency: np.ndarray, kind: str = "C4") -> np.ndarray:
+    """Sorted ordinary Forman (CF), triangle-augmented (C3) or AF4 (C4) profile."""
+    if kind not in ("CF", "C3", "C4"):
+        raise ValueError(f"Unknown curvature profile {kind!r}")
+    a = validate_adjacency(adjacency)
+    terms = _terms(a, *np.nonzero(np.triu(a, 1)))
+    values = next(terms)
+    if kind != "CF":
+        values += 3 * next(terms)
+    if kind == "C4":
+        values += 2 * next(terms)
+    return np.sort(values)
 
 
 def af4_profile(adjacency: np.ndarray) -> np.ndarray:
     """Return sorted AF4, one entry per undirected edge."""
-    array = validate_adjacency(adjacency)
-    return np.sort(af4_matrix(array)[np.triu(array, k=1).astype(bool)])
+    return curvature_profile(adjacency)
 
 
 def _edge(u: int, v: int) -> tuple[int, int]:

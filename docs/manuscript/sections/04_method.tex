@@ -1,0 +1,233 @@
+\section{Degree-preserving sources for discrete flow matching}
+\label{sec:method}
+We fit a separate model to each dataset. The binary model updates
+edge presence on $N=\binom n2$ unordered pairs. The categorical model
+updates node and edge types jointly. Both start from a connected
+source $G_0$ with the requested degrees and use the same discrete
+transition rule.
+
+\subsection{Predicting a profile from degrees}
+\label{sec:profile}
+We train $f_\psi$ to predict the sorted AF4 profile $c=C_4(G_1)$ of a
+training graph $G_1$ from its degrees $\dd$ alone. The degrees fix
+the length $m=\tfrac12\sum_i d_i$ of $c$ but can leave its values
+ambiguous. The two graphs in Figure~\ref{fig:switch} have identical
+degrees, yet their profiles differ at eight of twelve ranks. The
+predictor must return the same reference profile for both.
+
+\paragraph{Degree encoder and decoder.}
+We write $\psi$ for the separate weights and biases of the encoder and
+decoder. Each has one hidden layer of width $H$ with SiLU activation
+$x\mapsto x/(1+e^{-x})$ and a linear output. The shared encoder
+$\phi_\psi\colon[0,1]\to\mathbb R^H$ maps each normalized degree
+$r_i=d_i/(n-1)$ to a vector. Averaging yields the representation
+$h=n^{-1}\sum_i\phi_\psi(r_i)$, a mean-pooling variant of Deep Sets
+\citep{zaheer2017deepsets}. Like $c$, $h$ is invariant to vertex
+relabelling.
+
+Each edge contributes mass $1/m$ to the empirical distribution of AF4
+scores. Its $j$th sorted value $c_j$ is the quantile at the midpoint
+$\tau_j=(j-\tfrac12)/m$ of the $j$th interval of width $1/m$. These
+relative positions let one decoder $g_\psi\colon\mathbb R^{H+3}\to\mathbb R$
+handle any profile length. To retain graph size after averaging, we
+supply $n/100$ as a scaled size feature. We also supply the graph
+density $\bar r=n^{-1}\sum_i r_i=2m/[n(n-1)]$.
+\begin{equation}
+ z_j=g_\psi(h,\tau_j,n/100,\bar r),\quad j=1,\ldots,m,\qquad
+ \widehat c=f_\psi(\dd)=\operatorname{sort}(z_1,\ldots,z_m).
+ \label{eq:predictor}
+\end{equation}
+No query identifies an edge. We sort because $g_\psi$ need not be
+monotone in $\tau_j$.
+
+\paragraph{Loss and source selection.}
+Matching scores by rank minimizes squared error over all pairings.
+For $a\le b$ and $x\le y$, exchanging the ordered matches
+$(a,x),(b,y)$ costs an extra $2(b-a)(y-x)\ge0$. We average squared
+errors within each graph, then uniformly over training graphs, so
+that each graph has equal weight regardless of its edge count.
+\begin{equation}
+ \Lcurv(\psi)=\E_{G_1}\!\left[
+   \frac{1}{m}\sum_{j=1}^m(\widehat c_j-c_j)^2\right]
+ =\E_{G_1}\!\left[\frac{\|f_\psi(\dd)-C_4(G_1)\|_2^2}{m}\right].
+ \label{eq:profile-loss}
+\end{equation}
+Let $D=\operatorname{sort}(\dd)$ and $\mu(D)=\E[c\mid D]$. For any
+fixed candidate profile $s$, expanding the square and using
+$\E[c-\mu(D)\mid D]=0$ gives
+\[
+ \E[\|s-c\|_2^2\mid D]=\|s-\mu(D)\|_2^2+
+ \E[\|c-\mu(D)\|_2^2\mid D].
+\]
+At fixed $D$, both $m$ and the last term are constant. The optimal
+degree-only prediction is therefore $\mu(D)$, even if no graph realizes
+it. Using this mean in the AF4 term of Eq.~\eqref{eq:score} would rank
+candidates by expected squared profile error. The fitted $\widehat c$
+estimates this mean and can misrank candidates.
+
+For each dataset we fit the predictor on training graphs and freeze
+it before fitting the flow. We use its prediction for AF4-guided
+rewiring during both training and generation.
+
+\subsection{Binary graphs}
+\label{sec:binary}
+\label{sec:rewire}
+A binary graph has one state $A_{ij}\in\{0,1\}$ per unordered pair
+$i<j$. We model all $N$ pairs, including nonedges. Vertices
+carry no labels to predict.
+
+\paragraph{Constructing the source.}
+We start with a Havel--Hakimi graph, breaking degree ties at random
+\citep{havel1955remark,hakimi1962realizability}. If it has several
+components, we join two by switching a nonbridge edge of a cyclic
+component with an edge of another component. We repeat until connected.
+A search move replaces $uv,xy$ on four distinct vertices with absent
+edges $ux,vy$ or $uy,vx$. We reject moves that disconnect the graph.
+Every accepted move preserves each labelled degree.
+
+We rank proposals by their discrepancy from the predicted profile,
+\begin{equation}
+ S_{\rm bin}(A)=\frac{\|C_4(A)-\widehat c\|_2^2}{m\,s_F},
+ \label{eq:score}
+\end{equation}
+where $C_4(A)$ denotes the profile of the graph with adjacency $A$ and
+$s_F$ is the variance of AF4 scores pooled over training edges.
+If $s_F\le10^{-12}$, we set $s_F=1$.
+Each round draws up to $B$ distinct neighbors of the current graph
+under a fixed attempt budget. Let $\Delta$ be the lowest candidate
+score minus the current score. We accept that candidate with probability
+$\min\{1,\exp(-\Delta/\theta)\}$ for $\theta>0$. We return the current
+graph after $K$ rounds, a zero score or an empty batch.
+An empty batch can mean that the attempt budget was exhausted.
+
+\paragraph{Prediction and loss.}
+We align the target by degree-constrained GW (Section~\ref{sec:gw}).
+Let $y_{ij}=(A_1^P)_{ij}$ be its aligned edge indicator and $p_{ij}$
+the predicted probability of presence given the current graph, time
+and requested degrees. The per-graph loss is binary cross-entropy,
+\begin{equation}
+ L_{\rm bin}=-\frac{1}{N}\sum_{i<j}
+ \big[y_{ij}\log p_{ij}+(1-y_{ij})\log(1-p_{ij})\big].
+ \label{eq:binary-loss}
+\end{equation}
+A two-class softmax gives the probabilities of absence and presence.
+A single constant node class lets us reuse the message-passing network
+with one channel for present edges.
+
+\subsection{Categorical graphs}
+\label{sec:categorical}
+Each node has a label $x_i\in\{0,\ldots,L-1\}$. Each pair has a
+label $e_{ij}\in\{0,\ldots,R\}$, where $e_{ij}=0$ denotes absence.
+The projected adjacency $A_{ij}=\mathbf{1}\{e_{ij}>0\}$ determines
+degrees and curvature.
+
+\paragraph{Constructing the source.}
+We use the initialization and connected switches of
+Section~\ref{sec:binary} on $A$. From training graphs we estimate node
+categories conditional on degree and positive edge types conditional
+on the unordered pair of endpoint categories. Each conditional row
+receives one pseudo-observation distributed according to its training
+marginal. When mixing guides the search, we draw node types before
+rewiring. Otherwise we draw them afterwards. We assign edge types to
+occupied pairs only after fixing the topology.
+
+Let $g(A,x)$ be the proportions of unordered endpoint category pairs
+among occupied edges and $\bar g$ their pooled training proportions.
+The categorical score is
+\begin{equation}
+ S_{\rm cat}(A,x)=w_F S_{\rm bin}(A)+
+ w_M\lambda_{\rm mix}\frac{\|g(A,x)-\bar g\|_2^2}{s_M}.
+ \label{eq:cat-score}
+\end{equation}
+Here $s_M$ is the training mean of $\|g(A,x)-\bar g\|_2^2$.
+We apply the same fallback as for $s_F$ and set $\lambda_{\rm mix}=1$.
+The scored variants use the same acceptance rule as the binary model.
+The random control C1 accepts a uniformly chosen proposal whenever
+the batch is nonempty. Table~\ref{tab:ablation} defines the variants.
+
+\paragraph{Prediction and loss.}
+We align both the node labels and the pair matrix by one permutation.
+Let $p_i^X$ and $p_{ij}^E$ be the predicted categorical distributions
+for the aligned target labels $x^P_{1,i}$ and $e^P_{1,ij}$. We average
+the two cross-entropies separately so that the $N$ pairs and the $n$
+vertices contribute equally,
+\begin{equation}
+ L_{\rm cat}=-\frac{1}{2n}\sum_i\log p_i^X(x^P_{1,i})
+             -\frac{1}{2N}\sum_{i<j}\log p_{ij}^E(e^P_{1,ij}).
+ \label{eq:loss}
+\end{equation}
+Messages travel along a separate channel for each positive edge type.
+Both losses include unchanged states and absent pairs.
+
+\input{tables/ablations}
+
+\subsection{Aligning the training endpoints}
+\label{sec:gw}
+Let $D_0,D_1$ be the unweighted shortest-path distances in the source
+and target. Binary graphs use $M=0$ and $\gamma=0$. For categorical
+graphs, $M_{ij}=\mathbf{1}\{x_{0,i}\ne x_{1,j}\}$ and $\gamma$ is
+zero for GW and one for FGW. We approximately minimize
+\begin{equation}
+ \mathcal J(\pi)=
+ \sum_{i,k,j,\ell}(D_{0,ik}-D_{1,j\ell})^2\pi_{ij}\pi_{k\ell}
+ +\gamma\langle M,\pi\rangle
+ \label{eq:gw}
+\end{equation}
+over nonnegative plans with both marginals $\ones/n$ and support
+restricted to equal-degree matches. The conditional-gradient solver
+starts from a block-uniform plan and uses assignment steps with a
+quadratic line search. We round the plan by Hungarian assignment
+within each degree block. Let $P_{ij}=\mathbf{1}\{j=p(i)\}$ for the
+matched target $p(i)$ and $A_1^P=PA_1P^\top$. We greedily swap
+matches within blocks to reduce
+\begin{equation}
+ \alpha\|A_0-A_1^P\|_F^2+
+ \beta\!\!\sum_{\substack{i<j:\\ A_{0,ij}=A^P_{1,ij}=1}}
+   \left[\KAF^{G_0}(i,j)-\KAF^{G_1}(p(i),p(j))\right]^2+
+ \frac{\gamma}{n}\sum_i M_{i,p(i)} .
+ \label{eq:refine}
+\end{equation}
+Only common edges contribute to the curvature term. We rebuild the
+source and alignment for every training presentation, with no
+gradient through either operation.
+
+\subsection{Discrete flow matching and generation}
+\label{sec:flow}
+Let $Z^0$ be the source and $Z^1$ the aligned target. A position $a$
+indexes an unordered pair for binary graphs, or a vertex or unordered
+pair for categorical graphs. We draw one time $t$ uniformly on $[0,1]$
+per graph. Conditional on $t$ and the endpoints, we choose each state
+independently according to
+\begin{equation}
+ Z_{t,a}\sim (1-t)\delta_{Z^0_a}+t\delta_{Z^1_a},
+ \label{eq:discrete-bridge}
+\end{equation}
+where $\delta_z$ is a point mass at class $z$. The network with weights
+$\omega$ estimates $\Pr(Z^1_a=\cdot\mid Z_t,t,\dd)$ by
+$p_{\omega,a}(\cdot\mid Z_t,t,\dd)$ \citep{gat2024discrete}.
+This posterior minimizes the expected cross-entropy at position $a$.
+We therefore average Eq.~\eqref{eq:binary-loss} over binary training
+graphs or Eq.~\eqref{eq:loss} over categorical training graphs.
+
+Each node receives its current state, normalized requested degree,
+ratio of current to requested degree and time. The symmetric pair
+head uses the sum and absolute difference of endpoint embeddings,
+current pair state, normalized two-step walk count and time.
+
+\paragraph{Sampling.}
+Draw a whole degree sequence from the training set with replacement,
+permute its entries and construct the corresponding source $Y_0$.
+No target or alignment is needed. With $S$ steps and $t_k=k/S$, draw
+all positions in parallel for $k=0,\ldots,S-1$,
+\begin{equation}
+ Y_{k+1,a}\sim(1-q_k)\delta_{Y_{k,a}}+
+ q_k p_{\omega,a}(\cdot\mid Y_k,t_k,\dd),\qquad
+ q_k=\frac{t_{k+1}-t_k}{1-t_k}=\frac{1}{S-k}.
+ \label{eq:discrete}
+\end{equation}
+To see why, suppose the target class were known. Keeping the current
+class with probability $1-q_k$ leaves source mass
+$(1-t_k)(1-q_k)=1-t_{k+1}$ in Eq.~\eqref{eq:discrete-bridge}.
+At generation time we replace the unknown target point mass by its
+predicted distribution. The last step has $q_{S-1}=1$. We mirror
+unordered pairs and keep the diagonal zero throughout.

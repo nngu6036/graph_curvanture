@@ -1,0 +1,18 @@
+\begin{table}[!hbt]
+\centering
+\caption{Implemented categorical variants. Each column fixes the alignment.
+The matched comparisons A1 versus C1 and B2 versus C2 change the use
+of AF4 in source search. All six retain common-edge AF4 in refinement.}
+\label{tab:ablation}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcccc@{}}
+\toprule
+Candidate choice & $w_F$ & $w_M$ & GW & FGW \\
+\midrule
+Lowest profile error & 1 & 0 & A1 & A2\\
+Lowest combined score & 1 & 1 & B1 & B2\\
+Uniform random choice & 0 & 0 & C1 & ---\\
+Lowest mixing error & 0 & 1 & --- & C2\\
+\bottomrule
+\end{tabular*}
+\end{table}

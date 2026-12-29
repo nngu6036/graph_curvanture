@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> None:
     prepare.add_argument("--config", required=True)
     prepare.add_argument("--input", help="override the input path, e.g. a local GDSS CSV with its index JSON beside it")
     prepare.add_argument("--download", action="store_true",
-                         help="fetch missing, checksum-verified GDSS files for QM9 or ZINC250k")
+                         help="fetch missing CiteSeer, TU, GDSS or Peptides inputs")
     prepare.add_argument("--overwrite", action="store_true")
     training = commands.add_parser("train", help="train profile predictor and conditional flow")
     training.add_argument("--config", required=True)

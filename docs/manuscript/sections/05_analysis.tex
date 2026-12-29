@@ -1,0 +1,43 @@
+\section{What source construction guarantees}
+\label{sec:analysis}
+\begin{proposition}[Degrees on the discrete training path]
+For a source $A_0\in\F(\dd)$ and a target aligned within degree blocks, let
+$A_t$ denote the binary adjacency of the state in
+Eq.~\eqref{eq:discrete-bridge}. Conditional on the endpoints and $t$,
+\[
+ \E[A_t\ones]=\dd,\qquad
+ \operatorname{Var}[(A_t\ones)_i]=t(1-t)\sum_{j\ne i}
+ \mathbf{1}\{A_{0,ij}\ne A^P_{1,ij}\}.
+\]
+\end{proposition}
+\begin{proof}
+Switches preserve each degree, and alignment matches equal degrees.
+Hence $A_0\ones=A_1^P\ones=\dd$. For either graph representation,
+an occupied pair contributes one to each endpoint's degree. The
+conditional mean adjacency is $(1-t)A_0+tA_1^P$. A pair contributes
+variance $t(1-t)$ precisely when its occupancy changes. Pair choices
+are independent given the endpoints and time, so the variances add.
+\end{proof}
+A change between two positive edge types leaves both degrees fixed.
+A change in occupancy can alter them even under the prescribed path.
+The learned sampler enforces symmetry and excludes loops, but it can
+change degrees or connectivity and can generate invalid molecules.
+
+\paragraph{Why measure copying?}
+On sparse graphs, a model can reduce cross-entropy by predicting
+shared nonedges while missing most changes. We count exact copies
+of the source alongside distributional metrics.
+
+\paragraph{Degrees and correspondence.}
+With $m_k$ vertices of degree $k$, there are $\prod_k m_k!$ compatible
+assignments, or $n!$ on regular graphs. A low transport cost need
+not identify a unique match. Eq.~\eqref{eq:refine} checks both edge
+overlap and curvature on shared edges.
+
+\input{figures/twoswitch}
+
+\paragraph{When a four-cycle matters.}
+On regular graphs $C_F$ is constant. Even with heterogeneous degrees,
+two graphs can agree on both $C_F$ and $C_3$ yet differ in $C_4$
+(Figure~\ref{fig:switch}). We measure how often the search has this
+choice, since even graphs rich in cycles may admit few legal moves.
