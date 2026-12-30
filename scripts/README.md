@@ -9,6 +9,10 @@ The [single-model pipeline](../docs/pipeline.md) uses four scripts. Run them fro
 | 3 | [train_model.py](train_model.py) | [train.yaml](../configs/pipeline/train.yaml) | GW matching logs and flow checkpoint |
 | 4 | [generate_evaluate.py](generate_evaluate.py) | [generation.yaml](../configs/pipeline/generation.yaml) | Sample archive and metrics |
 
+To [compare saved evaluations across seeds](../README.md#compare-saved-evaluations-across-seeds), run `python scripts/collect_evaluations.py --dataset grid --flow continuous --policy C4`. Add `--csv outputs/grid_C4_continuous.csv` to export all matching runs.
+
+To [plot the source, training and generated graphs](../README.md#visualize-nine-matched-graphs), run `python scripts/visualize_samples.py --dataset grid --seed 101 --flow continuous --policy C4`. It writes `graph_comparison.png` beside the sample archive.
+
 Use `--help` for a single model or `--study --help` for [the publication study](../docs/study.md#four-stage-workflow). The [rehearsal](rehearse_study.py) exercises the study on small inputs.
 
 Use [the paper experiment guide](../docs/paper.md) for Tables 1–6. The entry point is `python scripts/paper_experiments.py --help`. The other commands below cover the individual model stages and the earlier continuous binary baseline.

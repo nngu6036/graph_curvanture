@@ -47,6 +47,39 @@ python scripts/train_model.py --dataset grid --seed 101 --flow continuous
 python scripts/generate_evaluate.py --dataset grid --seed 101 --flow continuous
 ```
 
+### Compare saved evaluations across seeds
+
+Run the [evaluation collector](scripts/collect_evaluations.py) after generation. It reads the saved scores under `outputs/pipeline/samples` and prints one column per training seed. Each split and sampling configuration gets its own table.
+
+```bash
+python scripts/collect_evaluations.py --dataset grid --flow discrete --policy C4
+python scripts/collect_evaluations.py --dataset grid --flow continuous --policy C4
+```
+
+Use `--split test` or `--split val` to select one split. Add `--csv` to save one full-precision row per evaluation, including separate `generated.*` and `source_only.*` metrics.
+
+```bash
+python scripts/collect_evaluations.py --dataset grid --flow continuous --policy C4 --split test --csv outputs/grid_C4_continuous.csv
+python scripts/collect_evaluations.py --dataset qm9 --flow discrete --policy B2 --split test --csv outputs/qm9_B2_discrete.csv
+```
+
+If you changed the pipeline output directory, pass the same `--output PATH` here. The collector needs only the metrics JSON files in their original folders. It uses adjacent manifests when available to check the run identity and show the generation seed and solver settings.
+
+### Visualize nine matched graphs
+
+After generation, [visualize_samples.py](scripts/visualize_samples.py) saves one figure with three side-by-side 3×3 panels. From left to right they show the source graphs used for sampling, the training graphs that supplied their degree sequences, and the generated graphs. Compare the same cell across panels.
+
+```bash
+python scripts/visualize_samples.py --dataset grid --seed 101 --flow continuous --policy C4
+python scripts/visualize_samples.py --dataset grid --seed 101 --flow discrete --policy C4
+```
+
+The default file is `graph_comparison.png` beside the selected `samples.npz`. Use `--save figures/grid.pdf` to set a PNG, PDF or SVG destination. If you used a custom pipeline root, pass the same `--output PATH`. For an existing environment missing Matplotlib, run `python -m pip install "matplotlib>=3.6,<4"`.
+
+The script selects nine distinct draws reproducibly using the model seed. It keeps disconnected outputs and source copies. Training graphs can repeat when several draws use the same degree reference. Each caption gives the saved draw or training graph ID and the node and edge counts. Runs need at least nine samples.
+
+The newest test archive takes priority, followed by validation if test draws are unavailable. Use `--split val` for validation or `--run test-<HASH>` with the exact folder name from the evaluation collector to select a specific run.
+
 ## Other datasets and experiments
 
 Start with [one dataset and one model](docs/pipeline.md). Run the four scripts from the repository root. The example uses C4, discrete flow matching and seed 101. Omitting `--config` selects the same defaults.

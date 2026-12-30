@@ -9,7 +9,7 @@ description = "AF4-guided degree-preserving sources for graph flow matching"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
-  "numpy>=1.24,<3", "scipy>=1.11,<2", "networkx>=3.2,<4",
+  "numpy>=1.24,<3", "scipy>=1.11,<2", "networkx>=3.2,<4", "matplotlib>=3.6,<4",
   "torch>=2.2", "PyYAML>=6,<7", "threadpoolctl>=3.1", "psutil>=5.9", "filelock>=3.12",
 ]
 
