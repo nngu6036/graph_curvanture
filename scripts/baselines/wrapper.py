@@ -91,9 +91,9 @@ def validate_transformer(model):
         raise ValueError("model.hidden must be at least 2 and divisible by model.heads")
 
 
-def pyg_batch(data, indices):
+def pyg_graphs(data, indices):
     """One-hot node labels and both directions of each typed edge. Class 0 is absent."""
-    from torch_geometric.data import Batch, Data
+    from torch_geometric.data import Data
 
     graphs = []
     for i in indices:
@@ -108,7 +108,13 @@ def pyg_batch(data, indices):
                 y=torch.empty(1, 0),
             )
         )
-    return Batch.from_data_list(graphs)
+    return graphs
+
+
+def pyg_batch(data, indices):
+    from torch_geometric.data import Batch
+
+    return Batch.from_data_list(pyg_graphs(data, indices))
 
 
 def _draw(adapter, data, sizes, batch_size):

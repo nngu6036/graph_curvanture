@@ -121,6 +121,21 @@ python scripts/collect_evaluations.py --dataset grid --policy CATFLOW --flow con
 
 In Bash use `export CATFLOW=/path/to/VFM_CatFlow`. See [CatFlow settings and outputs](docs/pipeline.md#catflow-baseline) for the Python API, molecular evaluation and [YAML defaults](configs/pipeline/catflow.yaml).
 
+## Flowette baseline
+
+The [Flowette wrapper](scripts/baselines/flowette.py) fits a source prior from the connected training split and uses the project's size schedule and evaluation metrics. Extract the archive and point `FLOWETTE` to the directory containing `fm_graphex/`. From the project root in PowerShell, run
+
+```powershell
+python -m pip install -e ".[flowette]"
+$env:FLOWETTE = (Resolve-Path ..\Flowette).Path
+python scripts/flowette.py train --dataset mutag --seed 101
+python scripts/flowette.py generate --dataset mutag --seed 101
+python scripts/flowette.py evaluate --dataset mutag --seed 101
+python scripts/collect_evaluations.py --dataset mutag --policy FLOWETTE --flow continuous
+```
+
+In Bash use `export FLOWETTE=/path/to/Flowette`. See [Flowette priors and outputs](docs/pipeline.md#flowette-baseline) for dataset adaptations, a small test run and [YAML settings](configs/pipeline/flowette.yaml).
+
 ## Other datasets and experiments
 
 Start with [one dataset and one model](docs/pipeline.md). Run the four scripts from the repository root. The example uses C4, discrete flow matching and seed 101. Omitting `--config` selects the same defaults.

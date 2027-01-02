@@ -82,7 +82,26 @@ def fit(adapter, cfg, train, path, epochs, seed, identity, resume):
         model.load_state_dict(prior["model"])
         optimizer.load_state_dict(prior["optimizer"])
         completed, elapsed, history = prior["epoch"], prior["elapsed"], prior["history"]
+
+    def save_progress(epoch, seconds):
+        _save(
+            dict(
+                model=model.state_dict(),
+                optimizer=optimizer.state_dict(),
+                identity=identity,
+                epoch=epoch,
+                elapsed=seconds,
+                history=history,
+            ),
+            progress,
+        )
+
     start = perf_counter() - elapsed
+    if not progress.exists() and hasattr(adapter, "prepare_training"):
+        # A fitted prior or pretrained encoder can be expensive. Restore them
+        # from the model state even if the first flow epoch was interrupted.
+        adapter.prepare_training()
+        save_progress(0, perf_counter() - start)
     bs = cfg["batch_size"]
     for epoch in range(completed + 1, max(epochs) + 1):
         model.train()
@@ -105,17 +124,7 @@ def fit(adapter, cfg, train, path, epochs, seed, identity, resume):
         elapsed = perf_counter() - start
         if epoch in epochs:
             _save(model.state_dict(), path / f"epoch_{epoch}.pt")
-        _save(
-            dict(
-                model=model.state_dict(),
-                optimizer=optimizer.state_dict(),
-                identity=identity,
-                epoch=epoch,
-                elapsed=elapsed,
-                history=history,
-            ),
-            progress,
-        )
+        save_progress(epoch, elapsed)
     manifest = dict(
         identity=identity,
         train_seconds=elapsed,

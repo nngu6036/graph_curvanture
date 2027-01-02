@@ -1,0 +1,37 @@
+# Flowette with training-only source priors and online FGW pairing.
+seed: 101
+model:
+  hidden: 64
+  layers: 3
+  encoder_hidden: 64
+  encoder_dim: 32
+  encoder_layers: 3
+  prior: auto       # ego, sbm, rings, hub or sparse
+  prior_limit: 256  # topology fit only, null uses all connected training rows
+training:
+  epochs: 100
+  batch_size: 8
+  learning_rate: 0.001
+  grad_clip: 1.0
+  encoder_epochs: 10
+  encoder_learning_rate: 0.001
+  encoder_limit: 2000
+  alpha_fgw: 0.5
+  lambda_x: 0.5
+  lambda_e: 0.5
+  beta_end: 1.0
+  beta_valence: 0.5    # molecular archives only
+  beta_atom_hist: 0.5  # molecular archives only
+split: test
+generation:
+  count: 1024
+  steps: 32
+  seed: null          # training seed + 10000
+  batch_size: null    # use the trained batch size
+  edge_budget: sample # sample, mean or median at the requested size
+  prune_valence: true # molecular archives only
+attributed:
+  training:
+    epochs: 200
+  generation:
+    count: 10000

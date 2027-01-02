@@ -200,6 +200,76 @@ samples = model.generate()
 metrics = model.evaluate()
 ```
 
+## Flowette baseline
+
+Extract Flowette once. Set `FLOWETTE` to the directory containing `fm_graphex/models/velocity_field.py`. In Bash use `export FLOWETTE=/path/to/Flowette`. In PowerShell, run the following from the project root with Python 3.11. Use `python -m pip install -e ".[flowette,poc]"` for the full molecular evaluation dependencies.
+
+```powershell
+python -m pip install -e ".[flowette]"
+$env:FLOWETTE = 'E:\git\ANU\Flowette'
+python scripts/flowette.py train --dataset mutag --seed 101
+python scripts/flowette.py generate --dataset mutag --seed 101
+python scripts/flowette.py evaluate --dataset mutag --seed 101
+python scripts/collect_evaluations.py --dataset mutag --policy FLOWETTE --flow continuous
+```
+
+Training uses the project's `targets.npz` and prepares missing archives with the normal pipeline defaults. Use `--download` for missing downloadable inputs or run stage 1 first for custom datasets. The wrapper builds the source prior itself. It reads no upstream split, cycle file or pretrained checkpoint.
+
+### Source priors
+
+The [Flowette YAML](../configs/pipeline/flowette.yaml) selects `model.prior: auto`. Only connected training rows contribute to the prior, encoder and flow. The wrapper runs the supplied Flowette model with these dataset adaptations. Report the selected prior alongside the baseline results.
+
+| Project datasets | Prior | Construction |
+| --- | --- | --- |
+| `ego` | `ego` | Flowette's Ego graphon, cycles estimated from training graphs and star attachments |
+| `community`, `sbm_*` | `sbm` | Flowette's fitted stochastic block mixture. Training matches the estimated block count of each target. Generation samples the fitted mixture. |
+| `mutag`, `qm9`, `zinc`, `peptides` | `rings` | Flowette's sparsified constant graphon fitted to training density, with cycle counts sampled at the nearest available training size. MUTAG uses a minimum cycle basis. Larger molecular datasets use a cycle basis. |
+| `collab`, `imdb_binary` | `hub` | A project prior with one hub and cliques fitted to the residual density after removing the highest-degree vertex |
+| `grid`, `grid_55`, `planar`, `proteins`, `proteins_full` | `sparse` | A project block prior using the training mean degree and Flowette's component repair. The prior does not enforce lattice structure or planarity. |
+
+Override `model.prior` to compare source families. By default the topology fit uses up to 256 seeded examples and encoder pretraining uses up to 2,000. Set `model.prior_limit` or `training.encoder_limit` to `null` to remove the respective cap. The flow, label counts and edge-count distributions use the full connected training split. Training pretrains a GIN encoder, freezes it, then runs Flowette's fused Gromov–Wasserstein alignment, equal-size assignment and flow-matching loss. The prior and encoder are saved with the velocity field. Repeating the training command resumes from the last completed epoch, including the checkpoint immediately after pretraining. Use a fresh `--output` when changing training settings.
+
+Generation uses the saved model settings, samples sizes from the training split and integrates Flowette's velocity field with Euler steps. The seed defaults to the training seed plus 10,000. The edge target for each size comes from the training counts using `generation.edge_budget` (`sample`, `mean` or `median`). Flowette's threshold keeps tied edges, so the result can exceed that target.
+
+MUTAG is unlabelled in this project. For attributed archives the wrapper keeps the project's node and edge IDs. Molecular node labels include charge and hydrogen count. The molecular loss and optional `generation.prune_valence` use maximum observed heavy-bond orders per label. The wrapper retains every draw, including disconnected graphs and invalid molecules, so the project scorer can account for failures. These choices differ from the standalone molecule decoder and its filtering.
+
+### Running and checking a fit
+
+Defaults are 100 epochs and 1,024 draws for unlabelled graphs, 200 epochs and 10,000 draws for attributed graphs, and 32 integration steps for both. Online graph matching and dense edge tensors are costly on large graphs. Lower `training.batch_size` if memory is limited. For a quick CPU check, save this partial config as `quick.yaml` and add `--device cpu --config quick.yaml --output outputs/flowette-quick` to all three stage commands.
+
+```yaml
+model: {hidden: 8, layers: 1, encoder_hidden: 8, encoder_dim: 4, encoder_layers: 1}
+training: {epochs: 1, batch_size: 4, encoder_epochs: 1, encoder_limit: 32}
+generation: {count: 8, steps: 2}
+```
+
+Use the same output root and generation settings for evaluation. Use `--split val` for both generation and evaluation to score validation draws. Evaluation reads the saved graphs and works without `FLOWETTE`. The structural score is `generated.avg_mmd` in the metrics JSON. For the default MUTAG example the main files are
+
+```text
+outputs/pipeline/
+  data/mutag/targets.npz
+  models/mutag/FLOWETTE/seed101/continuous/
+    progress.pt
+    epoch_100.pt
+    manifest.json
+    trained.json
+  samples/mutag/FLOWETTE/seed101/continuous/test-<sampling-settings-hash>/
+    samples.npz
+    manifest.json
+    metrics_test.json
+```
+
+The same stages are available from Python.
+
+```python
+from scripts.baselines.flowette import FlowetteWrapper
+
+model = FlowetteWrapper("mutag", seed=101)
+checkpoint = model.train()
+samples = model.generate()
+metrics = model.evaluate()
+```
+
 ## Output files
 
 For Community, C4, seed 101 and discrete flow, the default output is organized as follows.
