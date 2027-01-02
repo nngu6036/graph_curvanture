@@ -96,7 +96,9 @@ def fit(adapter, cfg, train, path, epochs, seed, identity, resume):
             if not torch.isfinite(loss):
                 raise FloatingPointError(f"Nonfinite baseline loss at epoch {epoch}")
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0, error_if_nonfinite=True)
+            torch.nn.utils.clip_grad_norm_(
+                model.parameters(), cfg.get("grad_clip", 10.0), error_if_nonfinite=True
+            )
             optimizer.step()
             total += loss.item() * len(batch)
         history.append(total / len(train))

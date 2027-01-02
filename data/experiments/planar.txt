@@ -1,0 +1,84 @@
+python scripts/collect_evaluations.py   --dataset planar   --flow continuous   --policy C4   --split test   --csv outputs/grid_C4_continuous.csv
+planar / continuous / C4   Seeds 5   Evaluations 5
+
+test-5f41daad7237 / euler / binary_simplex_v1
+Metric                                           seed101      seed102      seed103       seed104      seed105
+generated.avg_mmd                             0.21190759   0.23936627   0.20231859    0.23987475   0.23548793
+generated.clustering_mmd                      0.28040215   0.58381074   0.26918562    0.58709595   0.25804731
+generated.connected_fraction                           1            1            1             1            1
+generated.degree_condition_exact_fraction     0.21582031            1   0.20898438             1            0
+generated.degree_condition_mae                 2.3546753            0    2.2332153             0    3.3336487
+generated.degree_mmd                          0.23925063  0.011689453   0.22175299  0.0094983161   0.32933633
+generated.exact_source_copy_fraction          0.21582031            1   0.20898438             1            0
+generated.generated_count                           1024         1024         1024          1024         1024
+generated.orbit_mmd                            1.0395759    1.3602399    1.0458942     1.3617506    1.0574748
+generated.planar_fraction                              0            0            0             0            0
+generated.reference_count                             40           40           40            40           40
+generated.size_tv                                      0            0            0             0            0
+generated.spectral_mmd                           0.11607   0.12259861   0.11601717    0.12302998   0.11908017
+generated.topology_source_copy_fraction       0.21582031            1   0.20898438             1            0
+source_only.avg_mmd                            0.2408714   0.23936627   0.24044993    0.23987475   0.23987421
+source_only.clustering_mmd                    0.58622237   0.58381074   0.58516322    0.58709595   0.58453668
+source_only.connected_fraction                         1            1            1             1            1
+source_only.degree_condition_exact_fraction            1            1            1             1            1
+source_only.degree_condition_mae                       0            0            0             0            0
+source_only.degree_mmd                       0.013219298  0.011689453  0.013222689  0.0094983161  0.012546713
+source_only.generated_count                         1024         1024         1024          1024         1024
+source_only.orbit_mmd                          1.3609141    1.3602399    1.3600133     1.3617506    1.3601735
+source_only.planar_fraction                            0            0            0             0            0
+source_only.reference_count                           40           40           40            40           40
+source_only.size_tv                                    0            0            0             0            0
+source_only.spectral_mmd                      0.12317255   0.12259861   0.12296387    0.12302998   0.12253923
+connected_splits.test                                 40           40           40            40           40
+connected_splits.train                               128          128          128           128          128
+connected_splits.val                                  32           32           32            32           32
+generation.seed                                    10101        10102        10103         10104        10105
+generation.steps                                      32           32           32            32           32
+network_calls                                         32           32           32            32           32
+reference_retained_fraction                            1            1            1             1            1
+sampling_seconds                               55.586549    56.116964    55.545502     55.226874     55.89326
+size_conditioned                                   False        False        False         False        False
+training_seconds                               118.26468     175.5218    171.40074      169.3024    169.77947
+
+
+python scripts/collect_evaluations.py   --dataset planar   --flow discrete   --policy C4   --split test   --csv outputs/grid_C4_continuous.csv
+planar / discrete / C4   Seeds 5   Evaluations 5
+
+test-68259e52958a / categorical
+Metric                                           seed101      seed102      seed103       seed104      seed105
+generated.avg_mmd                              0.2443679   0.26140761   0.26333574    0.25430407   0.25038827
+generated.clustering_mmd                      0.51839503    0.5488614   0.53890515    0.54836664   0.54391854
+generated.connected_fraction                  0.97460938   0.95605469   0.87207031    0.98535156   0.98828125
+generated.degree_condition_exact_fraction              0            0            0             0            0
+generated.degree_condition_mae                 0.7177124   0.74087524   0.74990845    0.70581055   0.68780518
+generated.degree_mmd                         0.097649551    0.1128704   0.12937504    0.09640934  0.088118939
+generated.exact_source_copy_fraction                   0            0            0             0            0
+generated.generated_count                           1024         1024         1024          1024         1024
+generated.orbit_mmd                            1.2229782    1.1998502    1.1353289     1.2836042    1.2619896
+generated.planar_fraction                              0            0            0             0            0
+generated.reference_count                             40           40           40            40           40
+generated.size_tv                                      0            0            0             0            0
+generated.spectral_mmd                        0.11705912   0.12249103   0.12172701    0.11813624   0.11912733
+generated.topology_source_copy_fraction                0            0            0             0            0
+source_only.avg_mmd                            0.2408714   0.23936627   0.24044993    0.23987475   0.23987421
+source_only.clustering_mmd                    0.58622237   0.58381074   0.58516322    0.58709595   0.58453668
+source_only.connected_fraction                         1            1            1             1            1
+source_only.degree_condition_exact_fraction            1            1            1             1            1
+source_only.degree_condition_mae                       0            0            0             0            0
+source_only.degree_mmd                       0.013219298  0.011689453  0.013222689  0.0094983161  0.012546713
+source_only.generated_count                         1024         1024         1024          1024         1024
+source_only.orbit_mmd                          1.3609141    1.3602399    1.3600133     1.3617506    1.3601735
+source_only.planar_fraction                            0            0            0             0            0
+source_only.reference_count                           40           40           40            40           40
+source_only.size_tv                                    0            0            0             0            0
+source_only.spectral_mmd                      0.12317255   0.12259861   0.12296387    0.12302998   0.12253923
+connected_splits.test                                 40           40           40            40           40
+connected_splits.train                               128          128          128           128          128
+connected_splits.val                                  32           32           32            32           32
+generation.seed                                    10101        10102        10103         10104        10105
+generation.steps                                      32           32           32            32           32
+network_calls                                         32           32           32            32           32
+reference_retained_fraction                            1            1            1             1            1
+sampling_seconds                               55.576249     54.94734    54.929613     54.914871    55.086845
+size_conditioned                                   False        False        False         False        False
+training_seconds                               169.22771    143.32459    163.77243     165.02023    165.27245

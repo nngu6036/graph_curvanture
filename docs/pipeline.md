@@ -66,6 +66,140 @@ If an earlier run stopped with `Nonfinite flow sample`, rerun stage 4 with the s
 
 The script first saves the draws, then scores source and generated graphs. Structural metrics include degree, clustering, spectral and orbit MMD, connectivity and size error. The QM9 test run also reports validity, radical-free validity, uniqueness, novelty, NSPDK and FCD. The molecular validation shortcut reports the two validity rates. Repeating stage 4 with the same settings verifies the existing samples and recomputes the metrics.
 
+## Source ablation and rewiring tables
+
+[source_ablation.py](../scripts/source_ablation.py) uses the same four stages for Ego, Grid, Community, Planar, COLLAB, IMDB-BINARY, MUTAG and PROTEINS. Run these commands from the repository root.
+
+```bash
+python scripts/source_ablation.py plan
+python scripts/source_ablation.py run
+```
+
+`plan` counts missing evaluations without preparing data or fitting models. `run` does the full study, including the rewiring diagnostic and both table exports. Rerun with the same settings to resume interrupted stages and skip completed evaluations. Use `--download` if raw benchmark inputs are missing. The default output directory is `outputs/pipeline`.
+
+Each policy (HH, random, CF, C3, C4) uses seeds 101–105. The discrete and continuous flows share each policy and seed's source bank and curvature estimator. With the pipeline defaults each fit runs for 100 epochs and generates 1,024 graphs in 32 steps using the training seed plus 10,000. Local scores are checked against the requested settings, connected test split and saved model metadata. Within each dataset and seed, the degree draws and initial HH graphs must agree across local results.
+
+By default the driver reads complete C4 columns from `data/experiments/<dataset>.txt` where available. It checks the reported run, sampler, seeds, budget and split counts. These logs contain rounded scores and omit training settings and HH hashes. With all eight logs available, 80 of the 400 evaluations are supplied, leaving 320 fits. A local score takes precedence for its entire five-seed cell. Partial local cells are completed from local runs. To compute all results locally, add `--no-logs` to each command.
+
+### Run a subset or refresh tables
+
+```bash
+python scripts/source_ablation.py run --dataset grid --policy HH Random CF C3 --seed 101 --device cuda
+python scripts/source_ablation.py run --dataset community mutag --flow discrete
+python scripts/source_ablation.py rewiring
+python scripts/source_ablation.py tables
+```
+
+The dataset, policy, seed and flow filters limit scheduled work. Tables always cover all eight datasets and both flows. Use disjoint dataset or seed ranges to split jobs between workers. For shorter checks, use a separate `--output` and pass partial YAML files with `--construction-config`, `--train-config` and `--generation-config`. Repeat those flags when refreshing the tables. Custom configs disable log reuse. Keep the test split, automatic solver and default sampling seed rule.
+
+`rewiring` runs the existing training-only screen without fitting flows. Seed 7 selects up to 64 connected training graphs per dataset. Each initial HH graph gets one batch of up to eight legal switches in 256 attempts. Legal counts nonempty batches. Varied counts batches with distinct C4 profiles. Each tie column counts batches where two proposals agree under that column's profile and differ under C4. Oracle gain counts batches containing a proposal closer than HH to the true C4 profile in squared error. Each event is counted at most once per graph.
+
+`tables` only reads saved results and exports the following files under `<output>/tables/`.
+
+| Files | Contents |
+|---|---|
+| `source_rows.tex`, `source.csv` | Mean of the five test `generated.avg_mmd` scores for each policy, discrete then continuous. Incomplete cells use `--` in LaTeX and an empty CSV field. |
+| `rewiring_rows.tex`, `rewiring.csv` | Integer counts for N, Legal, Varied, Tie CF, Tie C3 and Oracle gain. |
+| `ablation_runs.csv` | One row per available observation, with its dataset, flow, policy, seed, score and source path. |
+
+Put the two TeX files in the directory used by your manuscript's `\inputrows` macro. Replace the first table's data rows with `\inputrows{source_rows}` and keep `\inputrows{rewiring_rows}` in the second. Each file includes the separator after Planar. Keep the existing headers, top and bottom rules, and the rule below the header.
+
+## DeFoG baseline
+
+Run from the repository root with Python 3.11. Install the wrapper dependencies with `python -m pip install -e ".[defog]"`. For molecular evaluation use `python -m pip install -e ".[defog,poc]"`. Extract DeFoG once and point `DEFOG` at the directory containing `src/graph_discrete_flow_model.py`. In PowerShell, for example, use `$env:DEFOG = 'E:\git\ANU\DeFoG'`.
+
+```bash
+export DEFOG=/path/to/DeFoG
+python scripts/defog.py train --dataset grid --seed 101
+python scripts/defog.py generate --dataset grid --seed 101
+python scripts/defog.py evaluate --dataset grid --seed 101
+```
+
+Training reuses the target archive prepared in stage 1 or prepares it with the usual defaults. Use `--download` for missing downloadable inputs or run stage 1 first with a custom dataset config. DeFoG uses the connected training rows directly and learns the node and edge marginals from these rows. It uses the upstream transformer, training loss, AdamW optimizer and discrete sampler. Graphs retain their original node and edge vocabularies. The wrapper uses generic graph features for all datasets, including molecules.
+
+The [wrapper config](../configs/pipeline/defog.yaml) follows the pipeline's `model`, `training`, `generation` and `attributed` sections. Supply a partial YAML file with `--config PATH`. All commands accept `--output PATH` and default to `outputs/pipeline`. Training and generation accept `--device auto`, `cpu`, `cuda` or `cuda:N`. Lower the batch sizes for large graphs because the transformer uses dense edge tensors.
+
+For a quick check, save this as `check.yaml` and add `--config check.yaml --output outputs/defog-check` to each command.
+
+```yaml
+training: {epochs: 1, batch_size: 4}
+generation: {count: 8, steps: 4}
+```
+
+Repeating training resumes from the last completed epoch or checks the finished fit. Use a fresh output directory when changing training settings for the same dataset and seed. Generation restores the final epoch and saved model settings. It samples sizes from the same training rows as the other baselines, using the training seed plus 10,000 unless `generation.seed` is set. DeFoG receives only the requested sizes. It has no AF4 sources or degree conditions.
+
+Pass the same sampling settings to generation and evaluation. Both default to test. Add `--split val` to both for validation. Evaluation checks the dataset, checkpoint and samples and works without the DeFoG checkout. The report contains generated-graph metrics, including the same molecular scoring rules for QM9 and ZINC. Compare seeds with `python scripts/collect_evaluations.py --dataset grid --policy DEFOG --flow discrete`.
+
+```text
+outputs/pipeline/
+  data/grid/targets.npz
+  models/grid/DEFOG/seed101/discrete/
+    progress.pt
+    epoch_100.pt
+    manifest.json
+    trained.json
+  samples/grid/DEFOG/seed101/discrete/test-<sampling-settings-hash>/
+    samples.npz
+    manifest.json
+    metrics_test.json
+```
+
+The same stages are available from Python in the repository root. Each returns the path to its output.
+
+```python
+from scripts.baselines.defog import DeFoGWrapper
+
+model = DeFoGWrapper("grid", seed=101)
+checkpoint = model.train()
+samples = model.generate()
+metrics = model.evaluate()
+```
+
+## CatFlow baseline
+
+Run from the repository root. Install the graph dependencies with `python -m pip install -e ".[catflow]"`. Use `python -m pip install -e ".[catflow,poc]"` for molecular scoring. CatFlow imports TorchVision and RDKit even on unlabelled datasets. Use a TorchVision build matching your PyTorch installation.
+
+Set `CATFLOW` to the extracted directory containing `flow_matching.py`, `utils.py`, `structural.py` and `models/transformer.py`. In PowerShell use `$env:CATFLOW = 'E:\git\ANU\VFM_CatFlow'`. In Bash the complete workflow is
+
+```bash
+export CATFLOW=/path/to/VFM_CatFlow
+python scripts/catflow.py train --dataset grid --seed 101
+python scripts/catflow.py generate --dataset grid --seed 101
+python scripts/catflow.py evaluate --dataset grid --seed 101
+python scripts/collect_evaluations.py --dataset grid --policy CATFLOW --flow continuous
+```
+
+Training prepares missing targets with the pipeline defaults. For custom data, run stage 1 first with the same `--output PATH`. Only connected training rows supply examples and generation sizes. CatFlow uses its Gaussian source, so it skips AF4 source construction. The wrapper uses CatFlow's graph transformer and conditional velocity with the categorical endpoint loss from `train_graph_epoch`. The project training loop runs AdamW at a fixed learning rate, resumes interrupted fits and saves the final epoch for generation.
+
+CatFlow integrates a continuous ODE before decoding categorical labels. The wrapper uses the upstream `ODEFuncGraph` and fixed-step Euler path with the project's network evaluation budget. Each batch is padded to its largest graph. Decoding keeps the requested sizes, original node and edge vocabularies, isolated nodes and disconnected samples. The project scores the saved draws, including molecular metrics for QM9 and ZINC. Evaluation works without `CATFLOW`.
+
+The [CatFlow config](../configs/pipeline/catflow.yaml) defaults to 100 epochs and 1,024 draws for unlabelled graphs, 200 epochs and 10,000 draws for attributed graphs, and 32 steps for both. The sampling seed defaults to the training seed plus 10,000. Pass a partial file with `--config PATH` to override these settings. Reduce `training.batch_size` and `generation.batch_size` for large graphs. Use `--split val` on both generation and evaluation for validation. Reuse the same output root and sampling settings to score existing samples.
+
+```text
+outputs/pipeline/
+  data/grid/targets.npz
+  models/grid/CATFLOW/seed101/continuous/
+    progress.pt
+    epoch_100.pt
+    manifest.json
+    trained.json
+  samples/grid/CATFLOW/seed101/continuous/test-<sampling-settings-hash>/
+    samples.npz
+    manifest.json
+    metrics_test.json
+```
+
+In Python each stage returns the path to its output.
+
+```python
+from scripts.baselines.catflow import CatFlowWrapper
+
+model = CatFlowWrapper("grid", seed=101)
+checkpoint = model.train()
+samples = model.generate()
+metrics = model.evaluate()
+```
+
 ## Output files
 
 For Community, C4, seed 101 and discrete flow, the default output is organized as follows.

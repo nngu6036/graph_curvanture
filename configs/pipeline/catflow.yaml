@@ -1,0 +1,25 @@
+# CatFlow with a Gaussian source, categorical endpoint loss and fixed Euler steps.
+seed: 101
+model:
+  hidden: 64
+  layers: 3
+  heads: 8
+training:
+  epochs: 100
+  batch_size: 8
+  learning_rate: 0.001
+  weight_decay: 1.0e-12
+  edge_weight: 5.0
+  grad_clip: 1.0
+split: test
+generation:
+  count: 1024
+  steps: 32
+  seed: null        # training seed + 10000
+  batch_size: null  # use the trained batch size
+attributed:
+  training:
+    epochs: 200
+    batch_size: 64
+  generation:
+    count: 10000

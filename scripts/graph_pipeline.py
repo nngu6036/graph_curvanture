@@ -52,8 +52,9 @@ def _read(path):
     return value
 
 
-def _options(stage, path, name):
-    default = CONFIGS / (STAGES[stage] + ".yaml")
+def pipeline_options(config, path, name, *, strict_sections=False):
+    """Apply dataset-specific defaults before the caller's partial overrides."""
+    default = CONFIGS / (config + ".yaml")
     settings = load_config(default)
     overrides = load_config(path) if path else {}
 
@@ -61,19 +62,28 @@ def _options(stage, path, name):
     # attributed defaults. An attributed override in that same file wins last.
     def specialize(mapping):
         specific = mapping.pop("attributed", {})
+        if not isinstance(specific, dict):
+            raise ValueError("Expected a mapping in attributed")
         return merge(mapping, specific) if name in ATTRIBUTED else mapping
 
     settings, overrides = specialize(settings), specialize(overrides)
-    if stage != "prepare":
+    if config != "dataset":
         unknown = set(overrides) - set(settings)
         if unknown:
-            raise ValueError(f"Unexpected {STAGES[stage]} settings: {sorted(unknown)}")
+            raise ValueError(f"Unexpected {config} settings: {sorted(unknown)}")
+    if strict_sections:
+        for section, options in overrides.items():
+            if isinstance(settings[section], dict):
+                if not isinstance(options, dict):
+                    raise ValueError(f"Expected a mapping in {section}")
+                unknown = set(options) - set(settings[section])
+                if unknown:
+                    raise ValueError(f"Unexpected {section} settings: {sorted(unknown)}")
     return merge(settings, overrides)
 
 
-def _prepare(args, opts):
-    name = args.dataset
-    folder = args.output / "data" / name
+def prepare_dataset(name, output, opts, download=False):
+    folder = output / "data" / name
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / "targets.npz"
     if name in BINARY:
@@ -115,7 +125,7 @@ def _prepare(args, opts):
                 else:
                     categorical_data.prepare_dataset(
                         dict(dataset=dict(cfg, path=str(tmp))),
-                        download=args.download and cfg["kind"] != "categorical_sbm",
+                        download=download and cfg["kind"] != "categorical_sbm",
                     )
                 data = categorical_data.load_dataset(tmp)
                 if (
@@ -133,6 +143,18 @@ def _prepare(args, opts):
     print("Prepared", dest, _read(record)["archive"]["counts"])
 
 
+def prepared_dataset(name, output):
+    """Verify the shared archive independently of any source policy."""
+    folder = output / "data" / name
+    prepared = _read(folder / "prepared.json")
+    if (
+        prepared["dataset"]["name"] != name
+        or file_hash(folder / "targets.npz") != prepared["archive"]["sha256"]
+    ):
+        raise ValueError("Dataset name or prepared archive has changed")
+    return prepared
+
+
 def _context(args, settings):
     name = args.dataset
     seed = args.seed if args.seed is not None else settings.get("seed", 101)
@@ -143,11 +165,8 @@ def _context(args, settings):
     if policy not in choices:
         raise ValueError(f"Choose one construction policy from {choices}")
     data_dir = args.output / "data" / name
-    prepared = _read(data_dir / "prepared.json")
+    prepared = prepared_dataset(name, args.output)
     info = prepared["archive"]
-    path = data_dir / "targets.npz"
-    if prepared["dataset"]["name"] != name or file_hash(path) != info["sha256"]:
-        raise ValueError("Dataset name or prepared archive has changed")
     source_dir = data_dir / "sources" / policy / f"seed{seed}"
     model_dir = args.output / "models" / name / policy / f"seed{seed}"
     key = dict(
@@ -268,6 +287,11 @@ def _train(args, settings, cfg, key, bank, folder):
     print("Trained flow", checkpoint)
 
 
+def sampling_run(split, generation):
+    """Directory name for a split and its resolved sampling overrides."""
+    return f"{split}-{hash_json(generation)[:12]}"
+
+
 def _evaluate(args, opts, cfg, key, bank, folder):
     trained = _read(folder / "trained.json")
     if (
@@ -303,7 +327,7 @@ def _evaluate(args, opts, cfg, key, bank, folder):
         / key["policy"]
         / f"seed{key['seed']}"
         / key["flow"]
-        / f"{split}-{hash_json(gen)[:12]}"
+        / sampling_run(split, gen)
     )
     directory.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(directory) + ".lock", timeout=0):
@@ -323,10 +347,13 @@ def _evaluate(args, opts, cfg, key, bank, folder):
     print("Metrics", metrics)
 
 
-def execute(stage, args):
-    opts = _options(stage, args.config, args.dataset)
+def execute(stage, args, *, settings=None):
+    """Run a CLI stage or reuse settings resolved by an experiment driver."""
+    opts = dict(settings) if settings is not None else pipeline_options(
+        STAGES[stage], args.config, args.dataset
+    )
     if stage == "prepare":
-        return _prepare(args, opts)
+        return prepare_dataset(args.dataset, args.output, opts, args.download)
     prepared, key, sources, models = _context(args, opts)
     if stage == "sources":
         return _construct(args, opts, prepared, key, sources, models)

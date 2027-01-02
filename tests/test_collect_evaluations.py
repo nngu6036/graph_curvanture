@@ -127,3 +127,66 @@ def test_bad_reports_are_identified_and_no_matches_is_an_error(tmp_path, capsys)
         )
     assert exc.value.code != 0
     assert "No matching evaluations" in capsys.readouterr().err
+
+
+def test_read_c4_collector_log(tmp_path, capsys):
+    counts = dict(train=63, val=15, test=22)
+    runs = dict(discrete="test-aaa", continuous="test-bbb")
+    for flow, run in runs.items():
+        # Some saved commands repeat the wrong CSV name. The table identifies the run.
+        print("python scripts/collect_evaluations.py --csv outputs/grid_C4_continuous.csv")
+        rows = []
+        for seed in (101, 102):
+            row = dict(
+                dataset="grid",
+                policy="C4",
+                flow=flow,
+                seed=seed,
+                run=run,
+                size_conditioned=False,
+                network_calls=32,
+                reference_retained_fraction=1.0,
+            )
+            row.update(
+                {
+                    "generated.avg_mmd": (seed - 100) / (10 if flow == "discrete" else 100),
+                    "source_only.avg_mmd": 0.8,
+                    "generated.generated_count": 1024,
+                    "generated.reference_count": 22,
+                    "generation.seed": seed + 10000,
+                    "generation.steps": 32,
+                    "generation.method": "categorical",
+                    **{f"connected_splits.{k}": v for k, v in counts.items()},
+                }
+            )
+            if flow == "continuous":
+                row["generation.method"] = "euler"
+                row["generation.edge_projection"] = "binary_simplex_v1"
+            rows.append(row)
+        collector.print_tables(rows)
+    log = capsys.readouterr().out
+    path = tmp_path / "grid.txt"
+    path.write_text(log, encoding="utf8")
+    assert collector.read_c4_log(path, "grid", runs, counts) == {
+        ("discrete", 101): 0.1,
+        ("discrete", 102): 0.2,
+        ("continuous", 101): 0.01,
+        ("continuous", 102): 0.02,
+    }
+
+    for bad in (
+        log + log,
+        log.replace("test-aaa", "val-aaa"),
+        log.replace("euler", "categorical"),
+        log.replace("1024", "50"),
+        log.replace("10101", "10102"),
+        log.replace("False", "True"),
+        log.replace("generated.avg_mmd", "missing"),
+        log.replace("0.01", "nan"),
+    ):
+        path.write_text(bad, encoding="utf8")
+        with pytest.raises(ValueError):
+            collector.read_c4_log(path, "grid", runs, counts)
+    path.write_text(log, encoding="utf8")
+    with pytest.raises(ValueError, match="reference_count"):
+        collector.read_c4_log(path, "grid", runs, dict(counts, test=2))

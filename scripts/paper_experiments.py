@@ -30,6 +30,7 @@ from af4_flow.config import file_hash, load_config, write_json
 from af4_flow.paper_metrics import (
     paired_structure,
     reference_rows,
+    structure_scores,
     supported_rows,
     validation_errors,
 )
@@ -127,6 +128,31 @@ def score_test(cfg, data, samples, gen, fit):
     return score_draws(cfg, data, samples, gen, fit, "test")
 
 
+def score_populations(groups, data, ids, refs, split, *, conditions=None, joint_qm9=False):
+    """Score typed draws, with paired source diagnostics only for conditioned models."""
+    name = data.metadata["name"]
+    if name in MOLECULES and split == "val":
+        # Selection uses radical-free validity only. No test references or
+        # expensive distribution estimates enter the pilot.
+        scores = []
+        keys = ("generated_count", "validity", "radical_free_validity")
+        for group in groups:
+            fractions = molecular_fractions(molecule_rows(group, data), set())
+            scores.append({"molecular": {k: fractions[k] for k in keys}})
+        return scores
+    if conditions is None:
+        scores = structure_scores([[e != 0 for _, e in group] for group in groups], data, refs)
+    else:
+        scores = paired_structure(groups, conditions, data, refs)
+        if scores[1]["degree_condition_exact_fraction"] != 1:
+            raise ValueError("A source changed its requested degrees")
+    if name in MOLECULES and split == "test" and not joint_qm9:
+        molecules, _ = molecular_scores(groups, data, ids["train"], refs)
+        for stage, metrics in zip(scores, molecules):
+            stage["molecular"] = metrics
+    return scores
+
+
 def score_draws(cfg, data, samples, gen, fit, split, *, joint_qm9=False):
     """The publication pilot explicitly passes val. Only sensitivity supplies sizes."""
     if split not in {"val", "test"}:
@@ -160,22 +186,9 @@ def score_draws(cfg, data, samples, gen, fit, split, *, joint_qm9=False):
         if name == "qm9":
             update_digest(digest, saved["source_nodes"])
     with thread_budget(cfg):
-        if name in MOLECULES and split == "val":
-            # Selection uses radical-free validity only. No test references or
-            # expensive distribution estimates enter the pilot.
-            scores = []
-            for group in groups:
-                fractions = molecular_fractions(molecule_rows(group, data), set())
-                scores.append({"molecular": {k: fractions[k] for k in
-                              ("generated_count", "validity", "radical_free_validity")}})
-        else:
-            scores = paired_structure(groups, conditions, data, refs)
-            if scores[1]["degree_condition_exact_fraction"] != 1:
-                raise ValueError("A source changed its requested degrees")
-        if name in MOLECULES and split == "test" and not joint_qm9:
-            molecules, _ = molecular_scores(groups, data, ids["train"], refs)
-            for stage, metrics in zip(scores, molecules):
-                stage["molecular"] = metrics
+        scores = score_populations(
+            groups, data, ids, refs, split, conditions=conditions, joint_qm9=joint_qm9
+        )
     return dict(
         dataset=name,
         seed=fit["seed"],

@@ -4,7 +4,8 @@
 import argparse
 import csv
 import json
-from collections import defaultdict
+import math
+from collections import defaultdict, deque
 from pathlib import Path
 import sys
 
@@ -74,6 +75,65 @@ def collect(output, dataset, flow, policy, split="all"):
     if not rows:
         raise ValueError(f"No matching evaluations under {base}/seed*/{flow} (split={split})")
     return sorted(rows, key=lambda r: (r["seed"], r["split"], r["run"]))
+
+
+def read_c4_log(path, dataset, runs, counts):
+    """Read rounded C4 test scores from saved print_tables output, ignoring shell commands."""
+    rows = deque(
+        line.split()
+        for line in Path(path).read_text(encoding="utf-8-sig").splitlines()
+        if line.strip() and not line.lstrip().startswith(("python ", "--", "Saved "))
+    )
+    methods = {"discrete": ["categorical"], "continuous": ["euler", "/", "binary_simplex_v1"]}
+    expected = {
+        "generated.generated_count": 1024,
+        "generated.reference_count": counts["test"],
+        "generation.steps": 32,
+        "network_calls": 32,
+        "reference_retained_fraction": 1,
+        "size_conditioned": False,
+        **{f"connected_splits.{k}": counts[k] for k in ("train", "val", "test")},
+    }
+    scores = {}
+    while rows:
+        if len(rows) < 3 or len(rows[0]) != 9:
+            raise ValueError(f"Malformed C4 report in {path}")
+        header, sampler, columns = rows.popleft(), rows.popleft(), rows.popleft()
+        flow = header[2]
+        labels = columns[1:]
+        n = str(len(labels))
+        if (
+            header != [dataset, "/", flow, "/", "C4", "Seeds", n, "Evaluations", n]
+            or flow not in runs
+            or flow not in methods
+            or sampler != [runs[flow], "/", *methods[flow]]
+            or columns[0] != "Metric"
+            or not labels
+            or any(not (s.startswith("seed") and s[4:].isdecimal()) for s in labels)
+        ):
+            raise ValueError(f"Unexpected C4 dataset, run or seeds in {path}")
+        metrics = {}
+        while rows and "/" not in rows[0]:
+            key, *values = rows.popleft()
+            if key in metrics or len(values) != len(labels):
+                raise ValueError(f"Duplicate or incomplete {key} in {path}")
+            metrics[key] = values
+        for i, label in enumerate(labels):
+            seed = int(label[4:])
+            for key, target in {**expected, "generation.seed": seed + 10000}.items():
+                if key not in metrics or metrics[key][i] != str(target):
+                    raise ValueError(f"Missing or mismatched {key} for {flow} {label} in {path}")
+            if "generated.avg_mmd" not in metrics or (flow, seed) in scores:
+                raise ValueError(
+                    f"Missing or duplicate generated.avg_mmd for {flow} {label} in {path}"
+                )
+            value = float(metrics["generated.avg_mmd"][i])
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"Invalid generated.avg_mmd for {flow} {label} in {path}")
+            scores[flow, seed] = value
+    if not scores:
+        raise ValueError(f"No C4 test scores in {path}")
+    return scores
 
 
 def _display(value):

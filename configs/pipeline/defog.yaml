@@ -1,0 +1,31 @@
+# Match the single-model pipeline budgets. DeFoG learns directly from targets.
+seed: 101
+model:
+  hidden: 64
+  layers: 3
+  heads: 8
+  transition: marginal
+  extra_features: rrwp
+  rrwp_steps: 12
+  lambda_train: [5, 0]
+training:
+  epochs: 100
+  batch_size: 8
+  learning_rate: 0.001
+  weight_decay: 1.0e-12
+  time_distortion: identity
+split: test
+generation:
+  count: 1024
+  steps: 32
+  seed: null        # training seed + 10000
+  batch_size: null  # use the trained batch size
+  time_distortion: identity
+  eta: 0.0
+  omega: 0.0
+attributed:
+  training:
+    epochs: 200
+    batch_size: 64
+  generation:
+    count: 10000

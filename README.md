@@ -1,5 +1,16 @@
 # AF4-guided sources for graph flow matching
 
+## Source ablation and rewiring tables
+
+Run the [ablation driver](scripts/source_ablation.py) from the repository root. `plan` counts missing evaluations. `run` prepares targets, measures rewiring, trains both flows, generates samples, scores them and writes the two tables. Repeat the command to resume.
+
+```bash
+python scripts/source_ablation.py plan
+python scripts/source_ablation.py run
+```
+
+For the training-graph diagnostic alone use `python scripts/source_ablation.py rewiring`. Refresh the LaTeX and CSV files in `outputs/pipeline/tables/` at any point with `python scripts/source_ablation.py tables`. See [the study settings and subset commands](docs/pipeline.md#source-ablation-and-rewiring-tables) for seed selection and reuse of existing C4 results.
+
 ## Grid end to end
 
 Run from the repository root. For a new Python 3.11 environment, install the package once with `python -m pip install -e .`.
@@ -79,6 +90,36 @@ The default file is `graph_comparison.png` beside the selected `samples.npz`. Us
 The script selects nine distinct draws reproducibly using the model seed. It keeps disconnected outputs and source copies. Training graphs can repeat when several draws use the same degree reference. Each caption gives the saved draw or training graph ID and the node and edge counts. Runs need at least nine samples.
 
 The newest test archive takes priority, followed by validation if test draws are unavailable. Use `--split val` for validation or `--run test-<HASH>` with the exact folder name from the evaluation collector to select a specific run.
+
+## DeFoG baseline
+
+The [DeFoG wrapper](scripts/baselines/defog.py) uses the same datasets, connected splits, training budgets and evaluation metrics as the single-model pipeline. Set `DEFOG` to the extracted repository containing `src/graph_discrete_flow_model.py`. For example, in PowerShell with DeFoG beside this repository, run
+
+```powershell
+python -m pip install -e ".[defog]"
+$env:DEFOG = (Resolve-Path ..\DeFoG).Path
+python scripts/defog.py train --dataset grid --seed 101
+python scripts/defog.py generate --dataset grid --seed 101
+python scripts/defog.py evaluate --dataset grid --seed 101
+python scripts/collect_evaluations.py --dataset grid --policy DEFOG --flow discrete
+```
+
+In Bash use `export DEFOG=/path/to/DeFoG`. Training prepares missing targets automatically. Evaluation reads the saved samples. See [DeFoG settings and outputs](docs/pipeline.md#defog-baseline) for YAML overrides, validation and the Python API.
+
+## CatFlow baseline
+
+The [CatFlow wrapper](scripts/baselines/catflow.py) shares the project datasets, sampling schedule and evaluation metrics. Set `CATFLOW` to the extracted directory containing `flow_matching.py` and `models/transformer.py`. Run these commands in PowerShell from the project root.
+
+```powershell
+python -m pip install -e ".[catflow]"
+$env:CATFLOW = (Resolve-Path ..\VFM_CatFlow).Path
+python scripts/catflow.py train --dataset grid --seed 101
+python scripts/catflow.py generate --dataset grid --seed 101
+python scripts/catflow.py evaluate --dataset grid --seed 101
+python scripts/collect_evaluations.py --dataset grid --policy CATFLOW --flow continuous
+```
+
+In Bash use `export CATFLOW=/path/to/VFM_CatFlow`. See [CatFlow settings and outputs](docs/pipeline.md#catflow-baseline) for the Python API, molecular evaluation and [YAML defaults](configs/pipeline/catflow.yaml).
 
 ## Other datasets and experiments
 
